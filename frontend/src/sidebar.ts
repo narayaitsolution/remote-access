@@ -40,6 +40,10 @@ export class Sidebar {
   private loading = false;
   private loadSeq = 0;
   private xfers = new Map<string, { data: Xfer; el: HTMLElement }>();
+  /** Column the listing is sorted by (folders always come first). */
+  private sortKey: 'name' | 'time' = 'name';
+  private sortAsc = true;
+  private head: HTMLElement;
 
   constructor() {
     const tb = (icon: string, title: string, fn: () => void) =>
@@ -67,9 +71,11 @@ export class Sidebar {
       if (e.target === this.list) { e.preventDefault(); this.selected.clear(); this.renderSel(); this.blankMenu(e.clientX, e.clientY); }
     });
     this.list.addEventListener('mousedown', e => { if (e.target === this.list) { this.selected.clear(); this.renderSel(); } });
+    this.head = h('div', { class: 'sb-head' });
+    this.renderHead();
     this.xferBox = h('div', { class: 'sb-xfers' });
     this.resizer = h('div', { class: 'sb-resizer' });
-    this.el = h('div', { class: 'sidebar' }, toolbar, this.pathInput, this.list, this.xferBox, this.resizer);
+    this.el = h('div', { class: 'sidebar' }, toolbar, this.pathInput, this.head, this.list, this.xferBox, this.resizer);
     this.setupResize();
     this.applyVisibility();
 
@@ -167,6 +173,7 @@ export class Sidebar {
       this.path = res.path;
       p.sb.path = res.path;
       this.entries = (res.entries || []) as Entry[];
+      this.sortEntries();
       if (!samePath) { this.selected.clear(); this.anchor = -1; }
       else for (const n of [...this.selected]) if (!this.entries.some(e => e.name === n)) this.selected.delete(n);
       await loadIcons(this.entries.concat([{ name: '..', isDir: true } as Entry]));
@@ -192,6 +199,37 @@ export class Sidebar {
     if (await this.navigate(target)) toast(t('Folder: ') + this.path, 'success');
   }
 
+  /** Clicking a column header sorts by it; clicking it again flips asc/desc. */
+  private setSort(key: 'name' | 'time') {
+    if (this.sortKey === key) this.sortAsc = !this.sortAsc;
+    else { this.sortKey = key; this.sortAsc = key === 'name'; }
+    this.anchor = -1;
+    this.sortEntries();
+    this.renderHead();
+    this.render();
+  }
+
+  private sortEntries() {
+    const dir = this.sortAsc ? 1 : -1;
+    const byName = (a: Entry, b: Entry) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true });
+    this.entries.sort((a, b) => {
+      if (a.isDir !== b.isDir) return a.isDir ? -1 : 1;
+      const r = this.sortKey === 'time' ? (a.modTime - b.modTime) || byName(a, b) : byName(a, b);
+      return r * dir;
+    });
+  }
+
+  private renderHead() {
+    const col = (key: 'name' | 'time', label: string, cls: string) => {
+      const on = this.sortKey === key;
+      return h('button', {
+        class: 'sb-col ' + cls + (on ? ' on' : ''), title: t('Klik untuk mengurutkan (naik/turun)'),
+        onclick: () => this.setSort(key),
+      }, label + (on ? (this.sortAsc ? ' ▲' : ' ▼') : ''));
+    };
+    this.head.replaceChildren(col('name', t('Nama'), 'sb-name'), col('time', t('Waktu'), 'sb-time'));
+  }
+
   private render() {
     this.pathInput.value = this.path;
     const rows: HTMLElement[] = [];
@@ -207,7 +245,8 @@ export class Sidebar {
       },
         h('span', { class: 'sb-icon' }, fileIcon(e.name, e.isDir)),
         h('span', { class: 'sb-name' }, e.name + (e.isLink ? ' →' : '')),
-        h('span', { class: 'sb-size' }, e.isDir ? '' : fmtSize(e.size)));
+        h('span', { class: 'sb-size' }, e.isDir ? '' : fmtSize(e.size)),
+        h('span', { class: 'sb-time' }, fmtDate(e.modTime)));
       row.dataset.name = e.name;
       row.addEventListener('mousedown', ev => this.clickRow(ev, i));
       row.addEventListener('dblclick', () => this.open(e));

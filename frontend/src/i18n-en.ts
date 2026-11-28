@@ -292,6 +292,8 @@ export const EN: Record<string, string> = {
   'Tutup': 'Close',
   'Tutup Remote Terminal ini (semua jendelanya).': 'Close this Remote Terminal (all of its windows).',
   'Tutup panel AI (Ctrl+Shift+A)': 'Close the AI panel (Ctrl+Shift+A)',
+  'Tutup split': 'Close split',
+  'Tutup panel split "{0}"?': 'Close split pane "{0}"?',
   'Tutup tab': 'Close tab',
   'Tutup tab "{0}"?': 'Close tab "{0}"?',
   'Ubah izin (chmod)': 'Change permissions (chmod)',
@@ -358,4 +360,7 @@ export const EN: Record<string, string> = {
   '{0}. Pasang LibreOffice (gratis) sekarang?': '{0}. Install LibreOffice (free) now?',
   '↑↓ pilih · Enter konek · Ctrl+N server baru · Ctrl+E edit · Del hapus': '↑↓ select · Enter connect · Ctrl+N new server · Ctrl+E edit · Del delete',
   '⚠ Tindakan berisiko ({0}). Izinkan?': '⚠ Risky action ({0}). Allow?',
+  'Ya': 'Yes',
+  'Waktu': 'Modified',
+  'Klik untuk mengurutkan (naik/turun)': 'Click to sort (ascending/descending)',
 };

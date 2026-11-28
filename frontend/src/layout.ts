@@ -152,7 +152,14 @@ export class Layout {
   }
   private lastUnsaved = 0;
 
-  private async closeTab(tab: Tab, force = false) {
+  /** Closing by hand (× / middle click / shortcut) asks first; Enter = Yes. */
+  private async askCloseTab(tab: Tab) {
+    if (tab.panes().every(p => p.state === 'picker')) return true;
+    return confirmDialog(t('Tutup tab'), t('Tutup tab "{0}"?', tab.active.title), t('Ya'));
+  }
+
+  private async closeTab(tab: Tab, force = false, ask = false) {
+    if (ask && !(await this.askCloseTab(tab))) return;
     if (!force) {
       for (const p of tab.panes()) {
         if (!(await p.canClose())) return;
@@ -177,10 +184,10 @@ export class Layout {
       const dot = h('span', { class: 'dot st-' + p.state });
       const label = h('span', { class: 'tab-label', title: p.editor?.path ?? '' }, p.title + (panes.length > 1 ? ` (${panes.length})` : ''));
       const close = h('span', { class: 'tab-close', html: icons.x, title: t('Tutup tab') });
-      close.addEventListener('click', e => { e.stopPropagation(); this.closeTab(tb); });
+      close.addEventListener('click', e => { e.stopPropagation(); this.closeTab(tb, false, true); });
       tb.btn.className = 'tab' + (tb === this.cur ? ' active' : '');
       tb.btn.replaceChildren(dot, label, close);
-      tb.btn.onmousedown = e => { if (e.button === 1) { e.preventDefault(); this.closeTab(tb); } };
+      tb.btn.onmousedown = e => { if (e.button === 1) { e.preventDefault(); this.closeTab(tb, false, true); } };
       tb.btn.onclick = () => this.selectTab(tb);
       this.tabBar.append(tb.btn);
     }
@@ -206,11 +213,11 @@ export class Layout {
     if (tab.root.kind === 'leaf') {
       // The last pane closes the whole tab: ask first when done by shortcut
       // (an empty server picker closes straight away).
-      if (confirmTab && p.state !== 'picker' &&
-        !(await confirmDialog(t('Tutup tab'), t('Tutup tab "{0}"?', p.title), t('Tutup'), true))) return;
-      this.closeTab(tab);
+      this.closeTab(tab, false, confirmTab);
       return;
     }
+    if (confirmTab && p.state !== 'picker' &&
+      !(await confirmDialog(t('Tutup split'), t('Tutup panel split "{0}"?', p.title), t('Ya')))) return;
     if (!(await p.canClose())) return;
     let sibling: Node | null = null;
     const remove = (n: Node): Node => {

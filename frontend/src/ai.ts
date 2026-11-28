@@ -42,7 +42,6 @@ interface Chat {
   stream?: Extract<Item, { kind: 'text' }> | null;
 }
 
-interface RateWindow { utilization: number; resetsAt: number }
 
 /** Tools that only look; everything else changes something. Both need permission. */
 const READ_TOOLS = new Set(['read_screen', 'wait_for_screen', 'list_dir', 'read_file', 'open_file', 'use_terminal']);
@@ -65,13 +64,10 @@ export class AIPanel {
   private pane: Pane | null = null;
   private providerSel: HTMLSelectElement;
   private modelSel: HTMLSelectElement;
-  private target: HTMLElement;
-  private usageEl: HTMLElement;
   private list: HTMLElement;
   private input: HTMLTextAreaElement;
   private sendBtn: HTMLButtonElement;
   private agentChk: HTMLInputElement;
-  private limits: Record<string, RateWindow> = {};
   private approvals = new Map<string, (ok: boolean | 'all') => void>();
 
   constructor() {
@@ -79,8 +75,6 @@ export class AIPanel {
     this.modelSel = h('select', { class: 'ai-select', title: 'Model' });
     this.providerSel.addEventListener('change', () => this.onProviderChange());
     this.modelSel.addEventListener('change', () => this.onModelChange());
-    this.target = h('div', { class: 'ai-target' });
-    this.usageEl = h('div', { class: 'ai-usage' });
     this.list = h('div', { class: 'ai-list' });
     this.input = h('textarea', { class: 'ai-input', rows: 3, placeholder: t('Tanya apa saja, atau minta bantuan di server…  (Enter kirim · Shift+Enter baris baru)') });
     this.input.addEventListener('keydown', e => {
@@ -96,7 +90,7 @@ export class AIPanel {
         : t('Mode Agen mati: AI kembali minta izin dan tidak menyentuh layar tanpa diminta.'), 'success');
       this.render();
     });
-    const newBtn = h('button', { class: 'btn small', title: t('Mulai percakapan baru'), onclick: () => this.newChat() }, t('Chat baru'));
+    const newBtn = h('button', { class: 'icon-btn', title: t('Mulai percakapan baru'), html: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>', onclick: () => this.newChat() });
     const closeBtn = h('button', { class: 'icon-btn', title: t('Tutup panel AI (Ctrl+Shift+A)'), html: '&times;', onclick: () => this.toggle(false) });
     const resizer = h('div', { class: 'ai-resizer' });
     this.el = h('div', { class: 'ai-panel' },
@@ -105,7 +99,7 @@ export class AIPanel {
         h('span', { class: 'ai-title' }, 'AI'), this.providerSel, this.modelSel, h('span', { class: 'ai-spacer' }),
         h('button', { class: 'icon-btn', title: t('Kelola provider AI (OpenAI-compatible: URL + API key)'), html: '&#9881;', onclick: () => this.manageProviders() }),
         newBtn, closeBtn),
-      this.target, this.installHint, this.usageEl, this.list,
+      this.installHint, this.list,
       h('div', { class: 'ai-foot' },
         this.input,
         h('div', { class: 'ai-foot-row' },
@@ -384,11 +378,6 @@ export class AIPanel {
           if (part.type === 'text' && part.text?.trim()) c.items.push({ kind: 'text', text: part.text });
         }
         break;
-      case 'rate_limit_event': {
-        const w = ev.rate_limit_info?.unifiedWindows || {};
-        for (const k of Object.keys(w)) this.limits[k] = { utilization: w[k].utilization, resetsAt: w[k].resetsAt };
-        break;
-      }
       case 'result': {
         const u = ev.usage || {};
         c.usage.input += (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0);
@@ -681,17 +670,11 @@ export class AIPanel {
 
   // ---------- rendering ----------
   render() {
-    const p = this.pane;
     const c = this.chat();
-    this.target.textContent = p?.profile
-      ? `Terminal: ${p.title} (${p.profile.user}@${p.profile.host})${p.connected ? '' : t(' — tidak terhubung')}`
-      : t('Mode chat — terminal belum terhubung ke server.');
-    if (c && c.work !== c.pane && c.work.connected) this.target.textContent += t(' · AI bekerja di {0} ({1})', `T${c.terminals.indexOf(c.work) + 1}`, c.work.title);
     this.agentChk.checked = !!store.settings.aiAgentMode;
     this.el.classList.toggle('agent-mode', !!store.settings.aiAgentMode);
     this.sendBtn.textContent = c?.busy ? 'Stop' : t('Kirim');
     this.sendBtn.classList.toggle('danger', !!c?.busy);
-    this.renderUsage(c);
 
     const nodes: HTMLElement[] = [];
     if (!c || c.items.length === 0) {
@@ -717,34 +700,6 @@ export class AIPanel {
     const atBottom = this.list.scrollHeight - this.list.scrollTop - this.list.clientHeight < 40;
     this.list.replaceChildren(...nodes);
     if (atBottom || c?.busy) this.list.scrollTop = this.list.scrollHeight;
-  }
-
-  private renderUsage(c: Chat | null) {
-    const parts: string[] = [];
-    if (this.provider() === 'claude') {
-      const lim = (k: string, label: string) => {
-        const w = this.limits[k];
-        if (!w) return '';
-        const pct = Math.round(w.utilization * 100);
-        const cls = pct >= 90 ? 'bad' : pct >= 75 ? 'warn' : '';
-        return `<span class="${cls}" title="Reset ${new Date(w.resetsAt * 1000).toLocaleString()}">${label} ${pct}%</span>`;
-      };
-      const l5 = lim('five_hour', t('Limit 5 jam')), l7 = lim('seven_day', t('7 hari'));
-      parts.push(l5 || l7 ? [l5, l7].filter(Boolean).join(' · ') : `<span class="muted">${t('Limit langganan muncul setelah pesan pertama')}</span>`);
-    } else if (this.provider() === 'codex') {
-      parts.push(`<span class="muted">${t('Codex tidak melaporkan sisa limit')}</span>`);
-    } else if (this.provider() === 'antigravity') {
-      parts.push(`<span class="muted">${t('Antigravity memakai kuota akun Google Anda')}</span>`);
-    } else {
-      parts.push(`<span class="muted">${t('Provider API: biaya/limit dilihat di dashboard penyedia')}</span>`);
-    }
-    if (c && c.usage.turns) {
-      const k = (n: number) => n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1) + 'k' : String(n);
-      let s = t('Chat ini: {0} masuk{1} · {2} keluar', k(c.usage.input), c.usage.cached ? ` (+${k(c.usage.cached)} cache)` : '', k(c.usage.output));
-      if (c.provider === 'claude' && c.usage.cost) s += ` · ≈$${c.usage.cost.toFixed(3)}`;
-      parts.push(s);
-    }
-    this.usageEl.innerHTML = parts.join('<br>');
   }
 
   private renderItem(it: Item): HTMLElement {

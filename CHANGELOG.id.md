@@ -3,6 +3,11 @@
 Fitur baru menaikkan angka utama (mis. 10.0 → 11.0); perbaikan dan perubahan kecil menaikkan angka di belakang titik (mis. 8.1 → 8.2).
 Bagian setiap versi di file ini ditampilkan di jendela Informasi aplikasi dan di jendela update.
 
+## 12.1
+- **AI Sidebar lebih ringkas**: tombol *Chat baru* kini berupa ikon saja, dan informasi terminal, jumlah token chat, serta sisa limit di bagian atas panel AI dihapus.
+- **Konfirmasi sebelum menutup**: menutup tab (tombol ×, klik tengah, atau shortcut) dan menutup panel split kini selalu bertanya dulu. Pilihan bawaannya *Ya*, jadi cukup tekan Enter.
+- **Urutkan file di sidebar SFTP**: header kolom *Nama* dan *Waktu* di atas daftar file. Klik untuk mengurutkan isi folder menurut kolom itu; klik lagi untuk membalik urutan (naik/turun). Folder tetap di atas. Setiap file kini juga menampilkan waktu upload/perubahan terakhirnya.
+
 ## 12.0
 - **Google Antigravity di AI Sidebar**: chat dan Mode Agen kini bisa memakai Gemini (dan model lain yang tersedia di akun Google Anda) lewat Antigravity CLI (`agy`) yang terpasang di komputer, tanpa API key. Alat bawaan Antigravity yang bekerja di komputer lokal ditolak; AI hanya bekerja di server lewat alat Remote Terminal, dengan izin Anda.
 - **Shortcut baru**: split vertikal `Ctrl+Shift+W`, split horizontal `Ctrl+Shift+E`, tutup split/tab `Ctrl+Shift+Q` (ada konfirmasi sebelum menutup tab). Shortcut bawaan lama di `config.toml` dipindahkan otomatis; shortcut yang Anda ubah sendiri tidak disentuh.
