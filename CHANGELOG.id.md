@@ -3,6 +3,9 @@
 Fitur baru menaikkan angka utama (mis. 10.0 → 11.0); perbaikan dan perubahan kecil menaikkan angka di belakang titik (mis. 8.1 → 8.2).
 Bagian setiap versi di file ini ditampilkan di jendela Informasi aplikasi dan di jendela update.
 
+## 13.0
+- **Pilihan MAC SSH**: saat menambah atau mengedit server, Anda bisa memilih Message Authentication Code (MAC) yang dipakai. Opsional; bawaannya *Tidak ditentukan (otomatis)*. Daftarnya diambil dari `ssh -Q mac` di komputer Anda, dibatasi pada yang didukung aplikasi. Jika dipilih, koneksi memakai cipher AES-CTR supaya MAC tersebut benar-benar digunakan.
+
 ## 12.1
 - **AI Sidebar lebih ringkas**: tombol *Chat baru* kini berupa ikon saja, dan informasi terminal, jumlah token chat, serta sisa limit di bagian atas panel AI dihapus.
 - **Konfirmasi sebelum menutup**: menutup tab (tombol ×, klik tengah, atau shortcut) dan menutup panel split kini selalu bertanya dulu. Pilihan bawaannya *Ya*, jadi cukup tekan Enter.

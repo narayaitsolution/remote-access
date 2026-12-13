@@ -134,6 +134,10 @@ export function ListDir(arg1, arg2) {
   return window['go']['main']['App']['ListDir'](arg1, arg2);
 }
 
+export function ListMACs() {
+  return window['go']['main']['App']['ListMACs']();
+}
+
 export function LoginAI(arg1) {
   return window['go']['main']['App']['LoginAI'](arg1);
 }

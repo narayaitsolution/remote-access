@@ -54,6 +54,7 @@ type Profile struct {
 	AuthType    string `toml:"auth,omitempty"`     // "password" (default) or "key"; for "key", Password holds the key passphrase
 	KeyPath     string `toml:"key_path,omitempty"` // private key file, e.g. C:/Users/me/.ssh/id_ed25519
 	TmuxSession string `toml:"tmux_session,omitempty"`
+	MAC         string `toml:"mac,omitempty"` // SSH MAC algorithm; empty = negotiated automatically
 }
 
 func (p Profile) authType() string {
@@ -74,6 +75,7 @@ type ProfileView struct {
 	AuthType    string `json:"authType"`
 	KeyPath     string `json:"keyPath"`
 	TmuxSession string `json:"tmuxSession"`
+	MAC         string `json:"mac"`
 }
 
 // ProfileInput is sent by the UI when creating or editing a profile.
@@ -89,6 +91,7 @@ type ProfileInput struct {
 	AuthType     string `json:"authType"`
 	KeyPath      string `json:"keyPath"`
 	TmuxSession  string `json:"tmuxSession"`
+	MAC          string `json:"mac"`
 }
 
 type Config struct {
@@ -235,7 +238,7 @@ func saveConfig(path string, cfg Config) error {
 
 func (p Profile) view() ProfileView {
 	return ProfileView{ID: p.ID, Name: p.Name, Host: p.Host, Port: p.Port, User: p.User,
-		HasPassword: p.Password != "", AuthType: p.authType(), KeyPath: p.KeyPath, TmuxSession: p.TmuxSession}
+		HasPassword: p.Password != "", AuthType: p.authType(), KeyPath: p.KeyPath, TmuxSession: p.TmuxSession, MAC: p.MAC}
 }
 
 func newID() string {

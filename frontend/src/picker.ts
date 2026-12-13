@@ -1,5 +1,5 @@
 // Server picker shown in every new tab / split, plus profile editor and password prompt.
-import { DeleteProfile, MoveProfile, PickKeyFile, SaveProfile } from '../wailsjs/go/main/App';
+import { DeleteProfile, ListMACs, MoveProfile, PickKeyFile, SaveProfile } from '../wailsjs/go/main/App';
 import { main } from '../wailsjs/go/models';
 import { icons } from './icons';
 import { refreshState, store, type ProfileView } from './state';
@@ -141,6 +141,13 @@ export async function editProfile(p: ProfileView | null): Promise<ProfileView | 
   syncAuth();
 
   const tmux = h('input', { type: 'text', value: p?.tmuxSession ?? '', placeholder: t('kosong = shell biasa'), spellcheck: 'false' });
+  // MAC is optional: the first choice leaves it to the negotiation with the server.
+  const macs: string[] = await ListMACs().catch(() => []);
+  if (p?.mac && !macs.includes(p.mac)) macs.push(p.mac);
+  const mac = h('select', {},
+    h('option', { value: '' }, t('Tidak ditentukan (otomatis)')),
+    ...macs.map(m => h('option', { value: m }, m)));
+  mac.value = p?.mac ?? '';
   const err = h('div', { class: 'form-error' });
   const body = h('div', { class: 'form' },
     f(t('Nama'), name),
@@ -150,6 +157,7 @@ export async function editProfile(p: ProfileView | null): Promise<ProfileView | 
     keyRow,
     f(passLabel, pass),
     h('label', { class: 'check' }, save, saveLabel),
+    f(t('MAC SSH (opsional)'), mac, t('Jika dipilih, koneksi hanya memakai MAC ini (dengan cipher AES-CTR). Server juga harus mendukungnya.')),
     f(t('Sesi tmux otomatis (opsional)'), tmux, t('Jika diisi, saat konek langsung masuk/membuat sesi tmux dengan nama ini.')),
     err);
   let result: ProfileView | null = null;
@@ -162,7 +170,7 @@ export async function editProfile(p: ProfileView | null): Promise<ProfileView | 
         result = await SaveProfile(main.ProfileInput.createFrom({
           id: isEdit ? p!.id : '', name: name.value, host: host.value, port: Number(port.value) || 22,
           user: user.value, password: pass.value, savePassword: save.checked, keepPassword: keep,
-          authType: auth, keyPath: keyPath.value, tmuxSession: tmux.value,
+          authType: auth, keyPath: keyPath.value, tmuxSession: tmux.value, mac: mac.value,
         })) as unknown as ProfileView;
         return true;
       } catch (e) {

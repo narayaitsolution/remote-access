@@ -14,7 +14,7 @@ A portable SSH terminal for Windows with split screens, an SFTP file sidebar, a 
 - **tmux support**: connect straight into a named tmux session. After a network drop the app reconnects to the same session. The mouse wheel scrolls tmux history.
 - **Copy that just works**: select to copy, right-click to paste, in a plain shell, in tmux and in programs like opencode or htop.
 - **Code editor**: Monaco (the editor of VS Code) with highlighting for 70+ languages, autocomplete and `Ctrl+S` to save to the server. Also includes PDF, Markdown and image viewers, and Office files open in Word/Excel/PowerPoint with automatic upload.
-- **Secure logins**: password or SSH key, encrypted with Windows DPAPI, with `known_hosts` checking.
+- **Secure logins**: password or SSH key, encrypted with Windows DPAPI, with `known_hosts` checking. The SSH MAC can optionally be fixed per server.
 - **Portable**: settings and servers live in `config.toml` next to the `.exe`. The UI is in English or Indonesian.
 
 ## AI assistant
@@ -73,6 +73,7 @@ The full Indonesian changelog is in [`CHANGELOG.id.md`](CHANGELOG.id.md) and in 
 
 | Version | Type | Changes |
 |---|---|---|
+| **13.0** | Feature | Optional **SSH MAC** choice per server, listed from `ssh -Q mac` (limited to the algorithms the app implements). The default is automatic negotiation; a chosen MAC is used with AES-CTR ciphers. |
 | **12.1** | Fix | AI Sidebar: *New chat* is now an icon, and the terminal info, chat token count and remaining limit at the top of the panel are removed. Closing a tab or a split pane now asks first (default *Yes*, press Enter). SFTP sidebar: *Name* and *Modified* column headers; click to sort the folder by that column, click again to flip ascending/descending. |
 | **12.0** | Feature | **Google Antigravity** in the AI Sidebar: Gemini and the other models of your Google account through the local `agy` CLI, without an API key. New shortcuts: split `Ctrl+Shift+W` / `Ctrl+Shift+E`, close `Ctrl+Shift+Q` (asks before closing a tab); existing default shortcuts move automatically. Fixed stray mouse codes (`35;96;40M…`) appearing when moving the mouse in opencode or the shell. The donor list is always read from GitHub. Shorter README. |
 | **11.1** | Minor | UI in Indonesian and English (follows Windows by default, selectable in ⓘ, new `language` setting); English version history and update notes. Information window tabs: Features · Version history · **♥ Donate** (donation link and donor list from `donors.json`). New icon: the prompt `>` ends in a Wi-Fi signal. |

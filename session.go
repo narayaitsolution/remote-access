@@ -522,6 +522,7 @@ func (a *App) dial(p Profile, pw string) (*ssh.Client, error) {
 		HostKeyAlgorithms: a.knownHostAlgorithms(addr),
 		Timeout:           15 * time.Second,
 	}
+	applyMAC(cfg, p.MAC)
 	d := net.Dialer{Timeout: 15 * time.Second, KeepAlive: 15 * time.Second}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()

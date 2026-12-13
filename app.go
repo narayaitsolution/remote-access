@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -135,7 +136,10 @@ func (a *App) SaveProfile(in ProfileInput) (ProfileView, error) {
 			idx = i
 		}
 	}
-	p := Profile{ID: in.ID, Name: in.Name, Host: in.Host, Port: in.Port, User: in.User, TmuxSession: strings.TrimSpace(in.TmuxSession)}
+	p := Profile{ID: in.ID, Name: in.Name, Host: in.Host, Port: in.Port, User: in.User, TmuxSession: strings.TrimSpace(in.TmuxSession), MAC: strings.TrimSpace(in.MAC)}
+	if p.MAC != "" && !slices.Contains(libraryMACs(), p.MAC) {
+		return ProfileView{}, fmt.Errorf(L("MAC %s tidak didukung", "MAC %s is not supported"), p.MAC)
+	}
 	if in.AuthType == "key" {
 		p.AuthType, p.KeyPath = "key", strings.TrimSpace(in.KeyPath)
 		if p.KeyPath == "" {

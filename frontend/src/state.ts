@@ -6,7 +6,7 @@ import type { Pane } from './pane';
 
 export interface ProfileView {
   id: string; name: string; host: string; port: number; user: string;
-  hasPassword: boolean; authType: string; keyPath: string; tmuxSession: string;
+  hasPassword: boolean; authType: string; keyPath: string; tmuxSession: string; mac: string;
 }
 
 export interface Settings {

@@ -68,6 +68,8 @@ export function ListAIProviders():Promise<Array<main.AIProviderView>>;
 
 export function ListDir(arg1:string,arg2:string):Promise<main.DirListing>;
 
+export function ListMACs():Promise<Array<string>>;
+
 export function LoginAI(arg1:string):Promise<void>;
 
 export function MarkSetupDone():Promise<void>;

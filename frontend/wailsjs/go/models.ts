@@ -92,6 +92,7 @@ export namespace main {
 	    authType: string;
 	    keyPath: string;
 	    tmuxSession: string;
+	    mac: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new ProfileView(source);
@@ -108,6 +109,7 @@ export namespace main {
 	        this.authType = source["authType"];
 	        this.keyPath = source["keyPath"];
 	        this.tmuxSession = source["tmuxSession"];
+	        this.mac = source["mac"];
 	    }
 	}
 	export class Settings {
@@ -435,6 +437,7 @@ export namespace main {
 	    authType: string;
 	    keyPath: string;
 	    tmuxSession: string;
+	    mac: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new ProfileInput(source);
@@ -453,6 +456,7 @@ export namespace main {
 	        this.authType = source["authType"];
 	        this.keyPath = source["keyPath"];
 	        this.tmuxSession = source["tmuxSession"];
+	        this.mac = source["mac"];
 	    }
 	}
 	
