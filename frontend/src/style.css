@@ -198,6 +198,9 @@ input, select, textarea { font: inherit; color: var(--text); }
   background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; outline: none;
 }
 .form select:focus { border-color: var(--accent); }
+.reset-row { display: flex; align-items: center; gap: 12px; border-top: 1px solid var(--border); padding-top: 10px; }
+.reset-text { flex: 1; display: flex; flex-direction: column; gap: 2px; font-size: 12px; }
+.reset-text small { color: var(--text-3); font-size: 11px; }
 .form input:focus { border-color: var(--accent); }
 .form-row { display: flex; gap: 10px; }
 .form-row label:first-child { flex: 1; }

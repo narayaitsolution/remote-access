@@ -56,7 +56,7 @@ export class Layout {
         btn(icons.plus, t('Tab baru ({0})', k.new_tab), () => this.newTab()),
         btn(icons.splitV, t('Split vertikal ({0})', k.split_vertical), () => this.split('row')),
         btn(icons.splitH, t('Split horizontal ({0})', k.split_horizontal), () => this.split('col')),
-        btn(icons.tools, t('Program pendukung (cek & pasang)'), () => hooks.showSetup('')),
+        btn(icons.tools, t('Program pendukung (cek & pasang) dan reset setting'), () => hooks.showSetup('')),
         btn(icons.info, t('Informasi: versi, fitur, bahasa, donasi, dan cek update'), () => showAbout()),
         this.companionBtn,
         h('button', { class: 'ai-toggle', title: t('AI Sidebar: asisten AI di samping terminal ({0})', k.toggle_ai), onclick: () => hooks.toggleAI() }, 'AI Sidebar')),

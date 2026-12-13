@@ -73,6 +73,7 @@ The full Indonesian changelog is in [`CHANGELOG.id.md`](CHANGELOG.id.md) and in 
 
 | Version | Type | Changes |
 |---|---|---|
+| **13.1** | Fix | *Reset settings* button in the supporting-programs window (wrench icon): re-creates `config.toml` with the default settings and reopens the app. Servers, passwords, `known_hosts` and AI providers are kept. |
 | **13.0** | Feature | Optional **SSH MAC** choice per server, listed from `ssh -Q mac` (limited to the algorithms the app implements). The default is automatic negotiation; a chosen MAC is used with AES-CTR ciphers. |
 | **12.1** | Fix | AI Sidebar: *New chat* is now an icon, and the terminal info, chat token count and remaining limit at the top of the panel are removed. Closing a tab or a split pane now asks first (default *Yes*, press Enter). SFTP sidebar: *Name* and *Modified* column headers; click to sort the folder by that column, click again to flip ascending/descending. |
 | **12.0** | Feature | **Google Antigravity** in the AI Sidebar: Gemini and the other models of your Google account through the local `agy` CLI, without an API key. New shortcuts: split `Ctrl+Shift+W` / `Ctrl+Shift+E`, close `Ctrl+Shift+Q` (asks before closing a tab); existing default shortcuts move automatically. Fixed stray mouse codes (`35;96;40M…`) appearing when moving the mouse in opencode or the shell. The donor list is always read from GitHub. Shorter README. |

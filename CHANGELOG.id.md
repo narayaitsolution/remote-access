@@ -3,6 +3,9 @@
 Fitur baru menaikkan angka utama (mis. 10.0 → 11.0); perbaikan dan perubahan kecil menaikkan angka di belakang titik (mis. 8.1 → 8.2).
 Bagian setiap versi di file ini ditampilkan di jendela Informasi aplikasi dan di jendela update.
 
+## 13.1
+- **Reset setting**: di jendela *Program pendukung* (ikon kunci pas) ada tombol *Reset…* untuk mengembalikan setting aplikasi ke bawaan dengan membuat ulang `config.toml`. Daftar server, password, host key, dan provider AI tidak diubah. Aplikasi dibuka ulang setelahnya.
+
 ## 13.0
 - **Pilihan MAC SSH**: saat menambah atau mengedit server, Anda bisa memilih Message Authentication Code (MAC) yang dipakai. Opsional; bawaannya *Tidak ditentukan (otomatis)*. Daftarnya diambil dari `ssh -Q mac` di komputer Anda, dibatasi pada yang didukung aplikasi. Jika dipilih, koneksi memakai cipher AES-CTR supaya MAC tersebut benar-benar digunakan.
 

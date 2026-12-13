@@ -48,6 +48,10 @@ export function saveSettingsSoon() {
   saveTimer = window.setTimeout(() => SaveSettings(main.Settings.createFrom(store.settings)), 600);
 }
 
+export function cancelSettingsSave() {
+  clearTimeout(saveTimer);
+}
+
 /** Hooks implemented by the layout controller (avoids circular imports). */
 export const hooks = {
   paneChanged: (_p: Pane) => {},

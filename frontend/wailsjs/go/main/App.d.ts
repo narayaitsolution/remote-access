@@ -94,6 +94,8 @@ export function Remove(arg1:string,arg2:Array<string>):Promise<void>;
 
 export function Rename(arg1:string,arg2:string,arg3:string):Promise<void>;
 
+export function ResetSettings():Promise<void>;
+
 export function Resize(arg1:string,arg2:number,arg3:number):Promise<void>;
 
 export function RestartApp():Promise<void>;

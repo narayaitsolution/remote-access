@@ -22,6 +22,7 @@ const FEATURES: { title: [string, string]; items: [string, string, string][] }[]
     ['Daftar server dengan pencarian; tambah, edit, duplikat, hapus, urutkan', 'Server list with search; add, edit, duplicate, delete, reorder', '1.0'],
     ['Login dengan password (terenkripsi DPAPI Windows) atau SSH key (OpenSSH/PEM, dengan passphrase)', 'Log in with a password (encrypted with Windows DPAPI) or an SSH key (OpenSSH/PEM, with passphrase)', '3.0'],
     ['Pilihan MAC SSH per server (opsional), dari daftar ssh -Q mac di komputer ini', 'Optional SSH MAC per server, from this computer\'s ssh -Q mac list', '13.0'],
+    ['Reset setting aplikasi ke bawaan tanpa mengubah daftar server (ikon kunci pas)', 'Reset the app settings to their defaults without changing the server list (wrench icon)', '13.1'],
     ['Sambung ulang otomatis saat jaringan putus, kembali ke sesi tmux yang sama', 'Automatic reconnect when the network drops, back into the same tmux session', '1.0'],
     ['Tab dan split vertikal (Ctrl+Shift+W) / horizontal (Ctrl+Shift+E); semua shortcut bisa diubah di config.toml', 'Tabs and vertical (Ctrl+Shift+W) / horizontal (Ctrl+Shift+E) splits; every shortcut can be changed in config.toml', '1.0'],
     ['Drag untuk memblok dan otomatis copy, di terminal biasa maupun tmux; klik kanan untuk paste', 'Drag to select and copy automatically, in a plain shell or tmux; right-click to paste', '11.0'],
