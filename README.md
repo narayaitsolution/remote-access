@@ -73,6 +73,7 @@ The full Indonesian changelog is in [`CHANGELOG.id.md`](CHANGELOG.id.md) and in 
 
 | Version | Type | Changes |
 |---|---|---|
+| **14.1** | Fix | **Agent mode** shows every action on the main screen (former hidden commands are typed in a terminal, `cat` / `ls -la` for reading files and folders); reasoning, questions and confirmations stay in the AI Sidebar. |
 | **14.0** | Feature | **Keymap** (gear icon, formerly a wrench → *Keymap*): lists the shortcuts and lets you change, clear or restore each one; saved in `config.toml`. |
 | **13.1** | Fix | *Reset settings* button in the supporting-programs window (wrench icon): re-creates `config.toml` with the default settings and reopens the app. Servers, passwords, `known_hosts` and AI providers are kept. |
 | **13.0** | Feature | Optional **SSH MAC** choice per server, listed from `ssh -Q mac` (limited to the algorithms the app implements). The default is automatic negotiation; a chosen MAC is used with AES-CTR ciphers. |

@@ -3,6 +3,9 @@
 Fitur baru menaikkan angka utama (mis. 10.0 → 11.0); perbaikan dan perubahan kecil menaikkan angka di belakang titik (mis. 8.1 → 8.2).
 Bagian setiap versi di file ini ditampilkan di jendela Informasi aplikasi dan di jendela update.
 
+## 14.1
+- **Mode Agen lebih terlihat**: semua aksi AI kini tampil di layar utama. Perintah yang sebelumnya berjalan tersembunyi diketik di terminal (membaca file dengan `cat`, melihat folder dengan `ls -la`); jika terminal sedang dipakai program lain, AI memakai terminal di tab baru. Penjelasan, rencana, pertanyaan, dan konfirmasi hanya ada di AI Sidebar (kotak konfirmasi tidak lagi menutupi terminal).
+
 ## 14.0
 - **Keymap**: di jendela *Program pendukung* (ikon gear) ada tombol *Keymap* yang menampilkan semua shortcut. Klik sebuah shortcut lalu tekan tombol yang baru; bisa juga dikosongkan atau dikembalikan ke bawaan. Perubahan langsung dipakai dan disimpan di `config.toml` (bagian `[settings.keys]`). Jika tombolnya sudah dipakai shortcut lain, shortcut lama itu dikosongkan dan diberi tahu.
 - **Ikon setting**: ikon kunci pas di bagian atas diganti ikon gear.

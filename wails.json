@@ -12,7 +12,7 @@
   },
   "info": {
     "productName": "Remote Terminal",
-    "productVersion": "14.0.0",
+    "productVersion": "14.1.0",
     "comments": "SSH terminal + SFTP sidebar for Windows"
   }
 }

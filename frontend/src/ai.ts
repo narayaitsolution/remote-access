@@ -21,7 +21,7 @@ type Item =
   | { kind: 'user'; text: string }
   | { kind: 'text'; text: string }
   | { kind: 'note'; text: string; error?: boolean }
-  | { kind: 'tool'; reqId: string; name: string; args: any; status: ToolStatus; output: string; open: boolean };
+  | { kind: 'tool'; reqId: string; name: string; args: any; status: ToolStatus; output: string; open: boolean; danger?: string };
 
 interface Usage { input: number; cached: number; output: number; cost: number; turns: number }
 
@@ -545,7 +545,8 @@ export class AIPanel {
 
   private refresh(c: Chat) { if (c === this.chat()) this.render(); }
 
-  /** Approval shown both in the panel and on the terminal itself. */
+  /** Approval shown in the panel; outside agent mode also on the terminal itself.
+   *  In agent mode the main screen is for actions only. */
   private askApproval(c: Chat, item: Extract<Item, { kind: 'tool' }>, danger = ''): Promise<boolean | 'all'> {
     return new Promise(resolve => {
       const bar = h('div', { class: 'ai-approve-bar' + (danger ? ' danger' : '') },
@@ -555,15 +556,21 @@ export class AIPanel {
           h('button', { class: 'btn', onclick: () => done(false) }, t('Tolak')),
           danger ? null : h('button', { class: 'btn', onclick: () => done('all') }, READ_TOOLS.has(item.name) ? t('Izinkan semua baca') : t('Izinkan semua perubahan')),
           h('button', { class: 'btn primary' + (danger ? ' danger' : ''), onclick: () => done(true) }, t('Izinkan'))));
-      if (danger) hooks.revealPane(c.work);
-      c.work.el.append(bar);
-      this.paneStatus(c, t('AI menunggu izin Anda'));
+      const agent = store.settings.aiAgentMode;
+      if (!agent) {
+        if (danger) hooks.revealPane(c.work);
+        c.work.el.append(bar);
+        this.paneStatus(c, t('AI menunggu izin Anda'));
+      }
       const done = (v: boolean | 'all') => {
         this.approvals.delete(item.reqId);
         bar.remove();
         resolve(v);
       };
       this.approvals.set(item.reqId, done);
+      item.danger = danger;
+      this.refresh(c);
+      if (agent) this.list.querySelector('.ai-tool.approval')?.scrollIntoView({ block: 'nearest' });
     });
   }
 
@@ -579,6 +586,31 @@ export class AIPanel {
 
   private termList(c: Chat): string {
     return c.terminals.map((t, i) => `T${i + 1}${i === 0 ? ' (user\'s terminal)' : ' (opened by you)'}: ${t.title}${t.connected ? '' : ' — disconnected'}${t === c.work ? '  ← working terminal' : ''}`).join('\n');
+  }
+
+  /** A terminal at a shell prompt to type a command in: the working one if it
+   *  is free, else another one of this chat, else a new tab. The AI's working
+   *  terminal does not change. */
+  private async shellPane(c: Chat, p: Pane): Promise<Pane> {
+    for (const term of new Set([p, ...c.terminals])) {
+      if (!term.connected || !term.term) continue;
+      const fg = await foreground(term);
+      if (!fg || SHELLS.has(fg)) { hooks.revealPane(term); return term; }
+    }
+    let dir = '';
+    try { dir = (await Info(p.sessionId)).cwd || ''; } catch { /* home */ }
+    const term = await hooks.openAITerminal(c.pane, dir);
+    c.terminals.push(term);
+    this.chats.set(term, c);
+    this.render();
+    await sleep(1200); // let the shell print its prompt
+    return term;
+  }
+
+  /** Shows on the main screen what a file tool is looking at. The result comes
+   *  from the tool itself, so a failure here is not an error. */
+  private async showCommand(c: Chat, p: Pane, command: string) {
+    try { await runCommand(await this.shellPane(c, p), command, 15); } catch { /* display only */ }
   }
 
   /** Opens path in a visible editor tab and returns its code editor. */
@@ -648,17 +680,34 @@ export class AIPanel {
         await sleep(clamp(Number(a.wait_ms) || 800, 100, 10000));
         return 'Keys sent. Screen now:\n' + await readScreen(p, 0);
       }
-      case 'run_background':
-        return RunHidden(p.sessionId, String(a.command || ''), clamp(Number(a.timeout_seconds) || 60, 5, 600));
+      case 'run_background': {
+        const command = String(a.command || '').trim();
+        const timeout = clamp(Number(a.timeout_seconds) || 60, 5, 600);
+        if (!store.settings.aiAgentMode) return RunHidden(p.sessionId, command, timeout);
+        // Agent mode has no hidden commands. A subshell (or bash -c for scripts
+        // and comments) keeps cd/exit away from the user's shell.
+        const term = await this.shellPane(c, p);
+        let dir = '';
+        if (term !== p) { try { dir = (await Info(p.sessionId)).cwd || ''; } catch { /* keep the shell's folder */ } }
+        const sub = /[\n#]/.test(command) ? `bash -c ${ansiQuote(command)}` : `( ${command} )`;
+        return runCommand(term, (dir ? `cd ${quotePath(dir)} && ` : '') + sub, timeout);
+      }
       case 'wait_for_screen':
         return waitForScreen(p, String(a.until_text || ''), clamp(Number(a.seconds) || 30, 1, 300), clamp(Number(a.stable_ms) || 2000, 500, 30000));
       case 'list_dir': {
         const res = await ListDir(p.sessionId, String(a.path || '~'));
         const rows = (res.entries || []).map((e: any) =>
           `${e.isDir ? 'd' : '-'} ${e.mode} ${String(e.isDir ? '' : fmtSize(e.size)).padStart(8)}  ${new Date(e.modTime * 1000).toISOString().slice(0, 16)}  ${e.name}${e.isDir ? '/' : ''}`);
+        if (store.settings.aiAgentMode) await this.showCommand(c, p, `ls -la -- ${quotePath(res.path)}`);
         return `${res.path}\n${rows.join('\n') || '(kosong)'}`;
       }
-      case 'read_file': return ReadFileText(p.sessionId, String(a.path), Number(a.max_bytes) || 200000);
+      case 'read_file': {
+        const path = String(a.path);
+        const text = await ReadFileText(p.sessionId, path, Number(a.max_bytes) || 200000);
+        // Only after it was read as text: a binary file would garble the terminal.
+        if (store.settings.aiAgentMode) await this.showCommand(c, p, `${text.length > 20000 ? 'head -n 200' : 'cat'} -- ${quotePath(path)}`);
+        return text;
+      }
       case 'write_file': {
         await WriteFileText(p.sessionId, String(a.path), String(a.content ?? ''));
         hooks.filesChanged();
@@ -719,12 +768,13 @@ export class AIPanel {
           h('span', { class: 'ai-tool-name' }, toolLabel(it.name)),
           h('span', { class: 'ai-tool-status ' + it.status }, statusText[it.status]));
         const box = h('div', { class: 'ai-tool ' + it.status }, head,
-          h('pre', { class: 'ai-tool-args' }, summarize(it.name, it.args, 300)));
+          it.status === 'approval' && it.danger ? h('div', { class: 'ai-approve-title' }, t('⚠ Tindakan berisiko ({0}). Izinkan?', it.danger)) : null,
+          h('pre', { class: 'ai-tool-args' }, summarize(it.name, it.args, it.status === 'approval' ? 600 : 300)));
         if (it.status === 'approval') {
           const resolve = this.approvals.get(it.reqId);
           box.append(h('div', { class: 'ai-approve-btns' },
             h('button', { class: 'btn', onclick: () => resolve?.(false) }, t('Tolak')),
-            h('button', { class: 'btn', onclick: () => resolve?.('all') }, READ_TOOLS.has(it.name) ? t('Izinkan semua baca') : t('Izinkan semua perubahan')),
+            it.danger ? null : h('button', { class: 'btn', onclick: () => resolve?.('all') }, READ_TOOLS.has(it.name) ? t('Izinkan semua baca') : t('Izinkan semua perubahan')),
             h('button', { class: 'btn primary', onclick: () => resolve?.(true) }, t('Izinkan'))));
         }
         if (it.output) {
@@ -757,6 +807,16 @@ function summarize(name: string, a: any, max: number): string {
   }
   return s.length > max ? s.slice(0, max) + '…' : s;
 }
+
+/** Quotes a path for the shell, leaving a leading ~ to expand. */
+function quotePath(path: string): string {
+  const m = /^(~\/?)(.*)$/.exec(path);
+  const q = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
+  return m ? m[1] + (m[2] ? q(m[2]) : '') : q(path);
+}
+
+/** A whole script as one typed line: $'…' (bash, zsh, ksh). */
+const ansiQuote = (s: string) => `$'${s.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\r?\n/g, '\\n').replace(/\t/g, '\\t')}'`;
 
 /** Logical lines (wrapped rows joined) of the terminal buffer from row `from`. */
 function bufferLines(p: Pane, from: number, to: number): string[] {
