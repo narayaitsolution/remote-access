@@ -4,6 +4,7 @@ import { showAbout } from './about';
 import { companion, companionSettings, toggleCompanion } from './companion';
 import { WindowIsFullscreen, WindowFullscreen, WindowUnfullscreen } from '../wailsjs/runtime/runtime';
 import { icons } from './icons';
+import { keyLabel, keyOf, matchKey } from './keys';
 import { Pane } from './pane';
 import { hooks, saveSettingsSoon, store } from './state';
 import type { Sidebar } from './sidebar';
@@ -40,27 +41,40 @@ export class Layout {
   el: HTMLElement;
   private companionBtn = h('button', {
     class: 'ai-toggle companion-toggle',
-    title: t('AI Companion: saran kode di editor (seperti Copilot), diminta dengan Alt+\\. Klik untuk aktifkan/matikan, klik kanan untuk memilih provider & model.'),
     onclick: () => toggleCompanion(),
     oncontextmenu: (e: MouseEvent) => { e.preventDefault(); companionSettings(); },
   }, 'AI Companion');
 
   constructor(private sidebar: Sidebar) {
+    // Tooltips that name a shortcut are repainted when the keymap changes.
+    const titles: (() => void)[] = [];
+    const titled = <T extends HTMLElement>(el: T, title: () => string) => {
+      titles.push(() => { el.title = title(); });
+      return el;
+    };
     const btn = (icon: string, title: string, fn: () => void) =>
       h('button', { class: 'icon-btn', title, html: icon, onclick: fn });
-    const k = store.settings.keys;
+    titled(this.companionBtn, () => t('AI Companion: saran kode di editor (seperti Copilot), diminta dengan {0}. Klik untuk aktifkan/matikan, klik kanan untuk memilih provider & model.', keyLabel('editor_suggest')));
     this.el = h('div', { class: 'layout' },
       h('div', { class: 'topbar' },
-        btn(icons.sidebar, t('Tampilkan/sembunyikan sidebar ({0})', k.toggle_sidebar), () => this.toggleSidebar()),
+        titled(btn(icons.sidebar, '', () => this.toggleSidebar()), () => t('Tampilkan/sembunyikan sidebar ({0})', keyLabel('toggle_sidebar'))),
         this.tabBar,
-        btn(icons.plus, t('Tab baru ({0})', k.new_tab), () => this.newTab()),
-        btn(icons.splitV, t('Split vertikal ({0})', k.split_vertical), () => this.split('row')),
-        btn(icons.splitH, t('Split horizontal ({0})', k.split_horizontal), () => this.split('col')),
-        btn(icons.tools, t('Program pendukung (cek & pasang) dan reset setting'), () => hooks.showSetup('')),
+        titled(btn(icons.plus, '', () => this.newTab()), () => t('Tab baru ({0})', keyLabel('new_tab'))),
+        titled(btn(icons.splitV, '', () => this.split('row')), () => t('Split vertikal ({0})', keyLabel('split_vertical'))),
+        titled(btn(icons.splitH, '', () => this.split('col')), () => t('Split horizontal ({0})', keyLabel('split_horizontal'))),
+        btn(icons.settings, t('Program pendukung (cek & pasang), keymap, dan reset setting'), () => hooks.showSetup('')),
         btn(icons.info, t('Informasi: versi, fitur, bahasa, donasi, dan cek update'), () => showAbout()),
         this.companionBtn,
-        h('button', { class: 'ai-toggle', title: t('AI Sidebar: asisten AI di samping terminal ({0})', k.toggle_ai), onclick: () => hooks.toggleAI() }, 'AI Sidebar')),
+        titled(h('button', { class: 'ai-toggle', onclick: () => hooks.toggleAI() }, 'AI Sidebar'), () => t('AI Sidebar: asisten AI di samping terminal ({0})', keyLabel('toggle_ai')))),
       this.area);
+
+    const paintTitles = () => titles.forEach(f => f());
+    paintTitles();
+    hooks.keysChanged = () => {
+      paintTitles();
+      for (const p of hooks.allPanes()) p.keysChanged();
+      window.dispatchEvent(new Event('rt:keys'));
+    };
 
     // Editor panes share the connection of the terminal they came from.
     const target = (p: Pane) => p.editorSrc ?? p;
@@ -307,8 +321,7 @@ export class Layout {
   // ---------- keyboard ----------
   private onKey(e: KeyboardEvent) {
     if (isModalOpen()) return;
-    const k = store.settings.keys;
-    const is = (name: string) => matchKey(e, k[name]);
+    const is = (name: string) => matchKey(e, keyOf(name));
     let handled = true;
     const p = this.cur.active;
     if (is('new_tab')) this.newTab();
@@ -326,11 +339,12 @@ export class Layout {
     else if (is('paste')) p.paste();
     else if (is('fullscreen')) this.toggleFullscreen();
     else if (is('toggle_ai')) hooks.toggleAI();
-    else if (p.editor && e.ctrlKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 's') p.editor.save();
-    else if (e.ctrlKey && !e.shiftKey && !e.altKey && /^[1-9]$/.test(e.key)) {
-      const t = this.tabs[Number(e.key) - 1];
+    else if (p.editor && is('editor_save')) p.editor.save();
+    else if (is('zoom_reset')) this.setFontSize(14);
+    else if ([1, 2, 3, 4, 5, 6, 7, 8, 9].some(n => is('tab_' + n))) {
+      const t = this.tabs[[1, 2, 3, 4, 5, 6, 7, 8, 9].find(n => is('tab_' + n))! - 1];
       if (t) this.selectTab(t);
-    } else if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key === '0') this.setFontSize(14);
+    }
     else handled = false;
     if (handled) { e.preventDefault(); e.stopPropagation(); }
   }
@@ -357,22 +371,4 @@ export class Layout {
     for (const p of hooks.allPanes()) p.setFont(store.settings.fontFamily, size);
     saveSettingsSoon();
   }
-}
-
-/** Matches "Ctrl+Shift+T", "Alt+Left", "F11", "Ctrl+Tab" style strings. */
-export function matchKey(e: KeyboardEvent, spec: string | undefined): boolean {
-  if (!spec) return false;
-  const parts = spec.split('+').map(s => s.trim().toLowerCase());
-  const key = parts.pop()!;
-  const want = { ctrl: parts.includes('ctrl'), shift: parts.includes('shift'), alt: parts.includes('alt') };
-  if (e.ctrlKey !== want.ctrl || e.shiftKey !== want.shift || e.altKey !== want.alt) return false;
-  const aliases: Record<string, string> = {
-    left: 'arrowleft', right: 'arrowright', up: 'arrowup', down: 'arrowdown',
-    plus: '+', minus: '-', space: ' ', esc: 'escape', del: 'delete',
-  };
-  const k = aliases[key] ?? key;
-  if (e.key.toLowerCase() === k) return true;
-  // With Shift held e.key changes (e.g. "!" for 1), so fall back to the physical key.
-  if (k.length === 1) return e.code.toLowerCase() === (/[a-z]/.test(k) ? 'key' + k : 'digit' + k);
-  return false;
 }

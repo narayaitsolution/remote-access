@@ -5,6 +5,7 @@ import { EventsOn } from '../wailsjs/runtime/runtime';
 import { cancelSettingsSave, hooks, refreshState, store } from './state';
 import { confirmDialog, errMsg, h, openModal, toast } from './ui';
 import { t } from './i18n';
+import { showKeymap } from './keys';
 
 interface Dep { id: string; name: string; purpose: string; status: string; detail: string; installable: boolean; needsLogin: boolean; manual: string }
 
@@ -70,6 +71,10 @@ export async function showSetup(firstRun = false, focus = '') {
       ? t('Selamat datang! Aplikasi memeriksa program pendukung. Fitur bawaan langsung bisa dipakai; fitur yang programnya belum ada akan nonaktif sampai dipasang.')
       : t('Status program pendukung. Yang dicentang akan dipasang otomatis memakai winget.')),
     rows, log,
+    firstRun ? null : h('div', { class: 'reset-row' },
+      h('div', { class: 'reset-text' }, h('b', {}, 'Keymap'),
+        h('small', {}, t('Lihat dan ubah shortcut keyboard.'))),
+      h('button', { class: 'btn', onclick: () => showKeymap() }, 'Keymap')),
     firstRun ? null : h('div', { class: 'reset-row' },
       h('div', { class: 'reset-text' }, h('b', {}, t('Reset setting')),
         h('small', {}, t('Kembalikan setting aplikasi ke bawaan. Konfigurasi server tidak diubah.'))),

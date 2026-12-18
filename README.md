@@ -46,7 +46,7 @@ Open the **AI Sidebar** with `Ctrl+Shift+A`. By default it is a normal chat. Whe
 | `Ctrl+Shift+C` / `Ctrl+Shift+V` | Copy / paste |
 | `Ctrl+Wheel`, `F11` | Zoom / full screen |
 
-Every shortcut can be changed in `config.toml`.
+Shortcuts can be viewed and changed in the app: gear icon → **Keymap**. They are saved in `config.toml` under `[settings.keys]`. Navigation keys (arrows, Enter, Esc), `Ctrl+Wheel` and the editor's built-in keys are fixed.
 
 ## Updates
 
@@ -73,6 +73,7 @@ The full Indonesian changelog is in [`CHANGELOG.id.md`](CHANGELOG.id.md) and in 
 
 | Version | Type | Changes |
 |---|---|---|
+| **14.0** | Feature | **Keymap** (gear icon, formerly a wrench → *Keymap*): lists the shortcuts and lets you change, clear or restore each one; saved in `config.toml`. |
 | **13.1** | Fix | *Reset settings* button in the supporting-programs window (wrench icon): re-creates `config.toml` with the default settings and reopens the app. Servers, passwords, `known_hosts` and AI providers are kept. |
 | **13.0** | Feature | Optional **SSH MAC** choice per server, listed from `ssh -Q mac` (limited to the algorithms the app implements). The default is automatic negotiation; a chosen MAC is used with AES-CTR ciphers. |
 | **12.1** | Fix | AI Sidebar: *New chat* is now an icon, and the terminal info, chat token count and remaining limit at the top of the panel are removed. Closing a tab or a split pane now asks first (default *Yes*, press Enter). SFTP sidebar: *Name* and *Modified* column headers; click to sort the folder by that column, click again to flip ascending/descending. |

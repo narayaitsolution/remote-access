@@ -5,11 +5,13 @@ import { icons } from './icons';
 import { refreshState, store, type ProfileView } from './state';
 import { confirmDialog, errMsg, h, openModal, toast } from './ui';
 import { t } from './i18n';
+import { keyLabel, keyOf, matchKey } from './keys';
 
 export class Picker {
   el: HTMLElement;
   private search: HTMLInputElement;
   private list: HTMLElement;
+  private hint = h('div', { class: 'picker-hint' });
   private sel = 0;
   private shown: ProfileView[] = [];
   private unsub: () => void;
@@ -18,12 +20,13 @@ export class Picker {
     this.search = h('input', { class: 'picker-search', type: 'text', placeholder: t('Cari server…'), spellcheck: 'false' });
     this.list = h('div', { class: 'picker-list', tabindex: '-1' });
     const newBtn = h('button', { class: 'btn primary', html: icons.plus + `<span>${t('Server baru')}</span>`, onclick: () => this.edit(null) });
+    this.keysChanged();
     this.el = h('div', { class: 'picker' },
       h('div', { class: 'picker-card' },
         h('div', { class: 'picker-head' }, h('div', { class: 'picker-title' }, t('Pilih server')), newBtn),
         this.search,
         this.list,
-        h('div', { class: 'picker-hint' }, t('↑↓ pilih · Enter konek · Ctrl+N server baru · Ctrl+E edit · Del hapus'))));
+        this.hint));
     this.search.addEventListener('input', () => { this.sel = 0; this.render(); });
     this.el.addEventListener('keydown', e => this.onKey(e));
     const f = () => this.render();
@@ -35,13 +38,17 @@ export class Picker {
   focus() { this.search.focus(); }
   dispose() { this.unsub(); this.el.remove(); }
 
+  keysChanged() {
+    this.hint.textContent = t('↑↓ pilih · Enter konek · {0} server baru · {1} edit · {2} hapus', keyLabel('server_new'), keyLabel('server_edit'), keyLabel('server_delete'));
+  }
+
   private onKey(e: KeyboardEvent) {
     if (e.key === 'ArrowDown') { this.sel = Math.min(this.sel + 1, this.shown.length - 1); this.render(); e.preventDefault(); }
     else if (e.key === 'ArrowUp') { this.sel = Math.max(this.sel - 1, 0); this.render(); e.preventDefault(); }
     else if (e.key === 'Enter' && this.shown[this.sel]) { e.preventDefault(); this.onConnect(this.shown[this.sel]); }
-    else if (e.ctrlKey && !e.shiftKey && e.key.toLowerCase() === 'n') { e.preventDefault(); this.edit(null); }
-    else if (e.ctrlKey && !e.shiftKey && e.key.toLowerCase() === 'e' && this.shown[this.sel]) { e.preventDefault(); this.edit(this.shown[this.sel]); }
-    else if (e.key === 'Delete' && this.shown[this.sel] && this.search.value === '') { e.preventDefault(); this.remove(this.shown[this.sel]); }
+    else if (matchKey(e, keyOf('server_new'))) { e.preventDefault(); this.edit(null); }
+    else if (matchKey(e, keyOf('server_edit')) && this.shown[this.sel]) { e.preventDefault(); this.edit(this.shown[this.sel]); }
+    else if (matchKey(e, keyOf('server_delete')) && this.shown[this.sel] && (this.search.value === '' || e.ctrlKey || e.altKey)) { e.preventDefault(); this.remove(this.shown[this.sel]); }
   }
 
   render() {

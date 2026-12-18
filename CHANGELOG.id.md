@@ -3,6 +3,10 @@
 Fitur baru menaikkan angka utama (mis. 10.0 → 11.0); perbaikan dan perubahan kecil menaikkan angka di belakang titik (mis. 8.1 → 8.2).
 Bagian setiap versi di file ini ditampilkan di jendela Informasi aplikasi dan di jendela update.
 
+## 14.0
+- **Keymap**: di jendela *Program pendukung* (ikon gear) ada tombol *Keymap* yang menampilkan semua shortcut. Klik sebuah shortcut lalu tekan tombol yang baru; bisa juga dikosongkan atau dikembalikan ke bawaan. Perubahan langsung dipakai dan disimpan di `config.toml` (bagian `[settings.keys]`). Jika tombolnya sudah dipakai shortcut lain, shortcut lama itu dikosongkan dan diberi tahu.
+- **Ikon setting**: ikon kunci pas di bagian atas diganti ikon gear.
+
 ## 13.1
 - **Reset setting**: di jendela *Program pendukung* (ikon kunci pas) ada tombol *Reset…* untuk mengembalikan setting aplikasi ke bawaan dengan membuat ulang `config.toml`. Daftar server, password, host key, dan provider AI tidak diubah. Aplikasi dibuka ulang setelahnya.
 

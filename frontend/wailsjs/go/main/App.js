@@ -102,6 +102,10 @@ export function GetChangelog() {
   return window['go']['main']['App']['GetChangelog']();
 }
 
+export function GetDefaultKeys() {
+  return window['go']['main']['App']['GetDefaultKeys']();
+}
+
 export function GetDonors() {
   return window['go']['main']['App']['GetDonors']();
 }

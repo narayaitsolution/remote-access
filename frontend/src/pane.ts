@@ -9,6 +9,7 @@ import { hooks, refreshState, store, type ProfileView } from './state';
 import { viewFor, type FileView } from './viewers';
 import { errMsg, h, openModal, toast } from './ui';
 import { t } from './i18n';
+import { keyLabel, keyOf, matchKey } from './keys';
 
 export type PaneState = 'picker' | 'connecting' | 'connected' | 'reconnecting' | 'ended' | 'failed' | 'editor';
 
@@ -147,7 +148,7 @@ export class Pane {
     });
     term.onResize(({ cols, rows }) => { if (this.sessionId) Resize(this.sessionId, cols, rows); });
     term.attachCustomKeyEventHandler(e => {
-      if (e.type === 'keydown' && e.shiftKey && e.key === 'Insert') { e.preventDefault(); this.paste(); return false; }
+      if (e.type === 'keydown' && matchKey(e, keyOf('paste_alt'))) { e.preventDefault(); this.paste(); return false; }
       return true;
     });
     host.addEventListener('contextmenu', e => { e.preventDefault(); this.paste(); });
@@ -173,6 +174,11 @@ export class Pane {
     requestAnimationFrame(() => {
       try { this.fit?.fit(); } catch { /* not visible */ }
     });
+  }
+
+  keysChanged() {
+    this.picker?.keysChanged();
+    this.editor?.keysChanged?.();
   }
 
   setFont(family: string, size: number) {
@@ -302,13 +308,13 @@ export class Pane {
       case 'exited':
         this.badge.classList.add('hidden');
         this.setState('ended');
-        this.status(t('[Sesi berakhir — Enter: sambung ulang · Ctrl+Shift+Q: tutup]'));
+        this.status(t('[Sesi berakhir — Enter: sambung ulang · {0}: tutup]', keyLabel('close_pane')));
         break;
       case 'error':
         this.badge.classList.add('hidden');
         this.setState('ended');
         this.status(st.msg, '31');
-        this.status(t('[Enter: sambung ulang · Ctrl+Shift+Q: tutup]'));
+        this.status(t('[Enter: sambung ulang · {0}: tutup]', keyLabel('close_pane')));
         break;
     }
   }
@@ -327,7 +333,7 @@ export class Pane {
         this.status(t('Gagal: ') + errMsg(e), '31');
       }
       this.setState('ended');
-      this.status(t('[Enter: coba lagi · Ctrl+Shift+Q: tutup]'));
+      this.status(t('[Enter: coba lagi · {0}: tutup]', keyLabel('close_pane')));
     }
   }
 

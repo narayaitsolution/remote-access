@@ -4,6 +4,7 @@ import { companion, companionSettings, toggleCompanion } from './companion';
 import { saveSettingsSoon, store } from './state';
 import { errMsg, h, openModal, toast } from './ui';
 import { t } from './i18n';
+import { keyLabel, keyOf, monacoKeys } from './keys';
 
 type MonacoMod = typeof import('./monaco');
 
@@ -42,6 +43,7 @@ export class EditorView {
   async load() {
     const [mod, file] = await Promise.all([loadMonaco(), OpenFileForEdit(this.sessionId, this.path)]);
     const { monaco, languageFor, languageName } = mod;
+    this.monaco = monaco;
     this.mod = mod;
     this.stamp = file.stamp;
     this.language = languageFor(this.fileName);
@@ -84,23 +86,43 @@ export class EditorView {
       unicodeHighlight: { ambiguousCharacters: false },
     });
     this.savedVersion = model.getAlternativeVersionId();
-    this.ed.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => { this.save(); });
-    // VS Code shortcuts that the standalone Monaco editor doesn't define itself.
-    this.ed.addAction({ id: 'rt.toggleWordWrap', label: 'View: Toggle Word Wrap', keybindings: [monaco.KeyMod.Alt | monaco.KeyCode.KeyZ], run: () => this.toggleWrap() });
-    this.ed.addAction({ id: 'rt.changeLanguage', label: 'Change Language Mode', keybindings: [monaco.KeyMod.chord(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyK, monaco.KeyCode.KeyM)], run: () => { this.pickLanguage(); } });
-    this.ed.addAction({ id: 'rt.companionTrigger', label: t('AI Companion: Minta Saran'), keybindings: [monaco.KeyMod.Alt | monaco.KeyCode.Backslash], run: ed => {
-      if (!companion.enabled) { toast(t('AI Companion belum aktif. Aktifkan lewat tombol AI Companion di bagian atas.')); return; }
-      ed.trigger('companion', 'editor.action.inlineSuggest.trigger', {});
-    } });
+    this.bindKeys();
     this.ed.addAction({ id: 'rt.companionToggle', label: t('AI Companion: Aktifkan / Matikan'), run: () => { toggleCompanion(); } });
     this.ed.addAction({ id: 'rt.companionSettings', label: t('AI Companion: Pilih Provider & Model'), run: () => { companionSettings(); } });
     this.offCompanion = companion.onChange(() => this.renderStatus());
-    this.ed.addAction({ id: 'rt.save', label: 'File: Save', run: () => { this.save(); } });
     model.onDidChangeContent(() => { this.renderCrumb(); this.renderStatus(); this.onChange(); });
     this.ed.onDidChangeCursorSelection(() => this.renderStatus());
     this.renderStatus(languageName(this.language));
     this.renderCrumb();
     this.ed.focus();
+  }
+
+  private monaco: MonacoMod['monaco'] | null = null;
+  private keyActions: import('monaco-editor').IDisposable[] = [];
+
+  /** (Re)creates the editor actions that have a remappable shortcut. */
+  private bindKeys() {
+    const ed = this.ed!;
+    this.keyActions.forEach(a => a.dispose());
+    const add = (id: string, label: string, key: string, run: () => void) =>
+      ed.addAction({ id, label, keybindings: monacoKeys(this.monaco!, keyOf(key)), run });
+    this.keyActions = [
+      add('rt.save', 'File: Save', 'editor_save', () => { this.save(); }),
+      // VS Code shortcuts that the standalone Monaco editor doesn't define itself.
+      add('rt.toggleWordWrap', 'View: Toggle Word Wrap', 'editor_wrap', () => this.toggleWrap()),
+      add('rt.changeLanguage', 'Change Language Mode', 'editor_language', () => { this.pickLanguage(); }),
+      add('rt.companionTrigger', t('AI Companion: Minta Saran'), 'editor_suggest', () => {
+        if (!companion.enabled) { toast(t('AI Companion belum aktif. Aktifkan lewat tombol AI Companion di bagian atas.')); return; }
+        ed.trigger('companion', 'editor.action.inlineSuggest.trigger', {});
+      }),
+    ];
+  }
+
+  keysChanged() {
+    if (!this.ed) return;
+    this.bindKeys();
+    this.renderCrumb();
+    this.renderStatus();
   }
 
   private renderCrumb() {
@@ -112,8 +134,8 @@ export class EditorView {
       h('span', { class: 'ed-spacer' }),
       h('button', { class: 'btn small ghost', title: t('Palet perintah (F1)'), onclick: () => this.runAction('editor.action.quickCommand') }, t('Perintah')),
       h('button', { class: 'btn small ghost', title: t('Format dokumen (Shift+Alt+F)'), onclick: () => this.format() }, 'Format'),
-      h('button', { class: 'btn small ghost' + (store.settings.editorWordWrap ? ' on' : ''), title: t('Bungkus baris panjang (Alt+Z)'), onclick: () => this.toggleWrap() }, 'Wrap'),
-      h('button', { class: 'btn small' + (this.dirty ? ' primary' : ''), title: t('Simpan (Ctrl+S)'), onclick: () => this.save() }, t('Simpan')));
+      h('button', { class: 'btn small ghost' + (store.settings.editorWordWrap ? ' on' : ''), title: t('Bungkus baris panjang ({0})', keyLabel('editor_wrap')), onclick: () => this.toggleWrap() }, 'Wrap'),
+      h('button', { class: 'btn small' + (this.dirty ? ' primary' : ''), title: t('Simpan ({0})', keyLabel('editor_save')), onclick: () => this.save() }, t('Simpan')));
   }
 
   private langLabel = '';
@@ -134,13 +156,13 @@ export class EditorView {
       h('span', {}, 'UTF-8'),
       h('span', {}, eol),
       this.companionBadge(),
-      h('button', { class: 'ed-st-btn', title: t('Ganti bahasa (Ctrl+K M)'), onclick: () => this.pickLanguage() }, this.langLabel));
+      h('button', { class: 'ed-st-btn', title: t('Ganti bahasa ({0})', keyLabel('editor_language')), onclick: () => this.pickLanguage() }, this.langLabel));
   }
 
   private companionBadge(): HTMLElement {
     const st = companion.status;
-    const label = st === 'off' ? t('AI Companion: mati') : st === 'thinking' ? t('AI Companion: berpikir…') : st === 'error' ? t('AI Companion: galat') : 'AI Companion: Alt+\\';
-    const title = st === 'error' ? companion.error + '\n' + t('Klik untuk mengatur provider.') : t('AI Companion: Tab terima saran, Esc tolak, Alt+\\ minta saran. Klik untuk mengatur provider.');
+    const label = st === 'off' ? t('AI Companion: mati') : st === 'thinking' ? t('AI Companion: berpikir…') : st === 'error' ? t('AI Companion: galat') : 'AI Companion: ' + keyLabel('editor_suggest');
+    const title = st === 'error' ? companion.error + '\n' + t('Klik untuk mengatur provider.') : t('AI Companion: Tab terima saran, Esc tolak, {0} minta saran. Klik untuk mengatur provider.', keyLabel('editor_suggest'));
     return h('button', { class: 'ed-st-btn companion-' + st, title, onclick: () => companionSettings() }, label);
   }
 

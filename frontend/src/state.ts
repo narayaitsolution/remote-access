@@ -70,4 +70,5 @@ export const hooks = {
   toggleAI: () => {},
   filesChanged: () => {},
   showSetup: (_focus: string) => {},
+  keysChanged: () => {},
 };

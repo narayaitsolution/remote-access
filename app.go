@@ -199,6 +199,9 @@ func (a *App) MoveProfile(id string, delta int) error {
 	return nil
 }
 
+// GetDefaultKeys returns the built-in shortcuts, for the Keymap dialog.
+func (a *App) GetDefaultKeys() map[string]string { return defaultKeys() }
+
 func (a *App) SaveSettings(s Settings) error {
 	a.cfgMu.Lock()
 	defer a.cfgMu.Unlock()

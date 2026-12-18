@@ -3,6 +3,7 @@
 // To save tokens the AI is only asked when the user presses Alt+\; Tab accepts
 // the suggestion, Esc dismisses it.
 import { t } from './i18n';
+import { keyLabel } from './keys';
 import type * as Monaco from 'monaco-editor';
 import { AICancelComplete, AIComplete, AIProviders } from '../wailsjs/go/main/App';
 import { main } from '../wailsjs/go/models';
@@ -69,7 +70,7 @@ export async function toggleCompanion() {
   store.settings.companion = true;
   saveSettingsSoon();
   setStatus('idle');
-  toast(t('AI Companion aktif ({0}). Tekan Alt+\\ di editor untuk meminta saran.', r.p.name + (r.model ? ' · ' + r.model : '')), 'success');
+  toast(t('AI Companion aktif ({0}). Tekan {1} di editor untuk meminta saran.', r.p.name + (r.model ? ' · ' + r.model : ''), keyLabel('editor_suggest')), 'success');
 }
 
 /** Dialog to choose the provider and model. Resolves true when saved. */
@@ -96,7 +97,7 @@ export async function companionSettings(): Promise<boolean> {
     h('label', {}, t('Provider AI'), provSel),
     h('label', {}, 'Model', modelInput, dl),
     hint,
-    h('div', { class: 'muted companion-hint' }, t('Saran hanya diminta saat Anda menekan Alt+\\. Yang dikirim: kode di sekitar kursor (sekitar 4.000 karakter) dan ringkasan import serta nama fungsi/kelas dari bagian file lainnya.')));
+    h('div', { class: 'muted companion-hint' }, t('Saran hanya diminta saat Anda menekan {0}. Yang dikirim: kode di sekitar kursor (sekitar 4.000 karakter) dan ringkasan import serta nama fungsi/kelas dari bagian file lainnya.', keyLabel('editor_suggest'))));
   const r = await openModal('AI Companion', body, [
     { label: t('Batal'), value: 'cancel' },
     { label: t('Simpan'), value: 'save', primary: true },

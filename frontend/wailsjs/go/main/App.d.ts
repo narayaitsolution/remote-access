@@ -52,6 +52,8 @@ export function GetAppLocation():Promise<main.AppLocation>;
 
 export function GetChangelog():Promise<string>;
 
+export function GetDefaultKeys():Promise<Record<string, string>>;
+
 export function GetDonors():Promise<main.DonorInfo>;
 
 export function GetState():Promise<main.AppState>;

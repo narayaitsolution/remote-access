@@ -2,6 +2,7 @@
 // user's own login; its tool calls arrive here, are shown to the user, need
 // approval when they change something, and are executed in the visible terminal.
 import { t } from './i18n';
+import { keyLabel } from './keys';
 import {
   AIProviders, AIReset, DeleteAIProvider, ListAIProviders, SaveAIProvider, TestAIProvider, AISend, AIStop, AIToolResult, CaptureTmux, Info, ListDir, ReadFileText, RunHidden, WriteFileText,
 } from '../wailsjs/go/main/App';
@@ -91,7 +92,10 @@ export class AIPanel {
       this.render();
     });
     const newBtn = h('button', { class: 'icon-btn', title: t('Mulai percakapan baru'), html: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>', onclick: () => this.newChat() });
-    const closeBtn = h('button', { class: 'icon-btn', title: t('Tutup panel AI (Ctrl+Shift+A)'), html: '&times;', onclick: () => this.toggle(false) });
+    const closeBtn = h('button', { class: 'icon-btn', html: '&times;', onclick: () => this.toggle(false) });
+    const paintClose = () => { closeBtn.title = t('Tutup panel AI ({0})', keyLabel('toggle_ai')); };
+    paintClose();
+    window.addEventListener('rt:keys', paintClose);
     const resizer = h('div', { class: 'ai-resizer' });
     this.el = h('div', { class: 'ai-panel' },
       resizer,

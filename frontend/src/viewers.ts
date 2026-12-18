@@ -17,6 +17,8 @@ export interface FileView {
   save(): Promise<boolean>;
   focus(): void;
   setFontSize(size: number): void;
+  /** The keymap was changed. */
+  keysChanged?(): void;
   dispose(): void;
   /** The code editor behind this view, for the AI agent (none for PDF/images). */
   codeEditor?(): EditorView;

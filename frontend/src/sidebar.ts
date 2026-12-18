@@ -10,6 +10,7 @@ import { icons } from './icons';
 import type { Pane } from './pane';
 import { hooks, saveSettingsSoon, store } from './state';
 import { t } from './i18n';
+import { keyOf, matchKey } from './keys';
 import {
   confirmDialog, contextMenu, errMsg, fmtDate, fmtSize, h, isModalOpen, promptText, toast, type MenuItem,
 } from './ui';
@@ -335,7 +336,8 @@ export class Sidebar {
   }
 
   private onKey(e: KeyboardEvent) {
-    if (isModalOpen() || !this.entries.length && e.key !== 'Backspace') return;
+    const is = (id: string) => matchKey(e, keyOf(id));
+    if (isModalOpen() || !this.entries.length && !is('file_up') && !is('file_refresh')) return;
     const idx = this.anchor;
     const move = (d: number) => {
       const i = Math.max(0, Math.min(this.entries.length - 1, idx + d));
@@ -348,11 +350,11 @@ export class Sidebar {
     if (e.key === 'ArrowDown') move(1);
     else if (e.key === 'ArrowUp') move(-1);
     else if (e.key === 'Enter' && idx >= 0) this.open(this.entries[idx]);
-    else if (e.key === 'Backspace') this.goUp();
-    else if (e.key === 'F2') this.rename();
-    else if (e.key === 'Delete') this.remove();
-    else if (e.key === 'F5') this.refresh(true);
-    else if (e.ctrlKey && e.key.toLowerCase() === 'a') { this.selected = new Set(this.entries.map(x => x.name)); this.renderSel(); }
+    else if (is('file_up')) this.goUp();
+    else if (is('file_rename')) this.rename();
+    else if (is('file_delete')) this.remove();
+    else if (is('file_refresh')) this.refresh(true);
+    else if (is('file_select_all')) { this.selected = new Set(this.entries.map(x => x.name)); this.renderSel(); }
     else handled = false;
     if (handled) { e.preventDefault(); e.stopPropagation(); }
   }
@@ -467,8 +469,8 @@ export class Sidebar {
     }
     items.push(
       { label: multi ? t('Download {0} item', this.selected.size) : 'Download', icon: icons.download, action: () => this.download() },
-      { label: 'Rename', icon: icons.rename, hint: 'F2', disabled: multi, action: () => this.rename() },
-      { label: multi ? t('Hapus {0} item', this.selected.size) : t('Hapus'), icon: icons.trash, hint: 'Del', action: () => this.remove() },
+      { label: 'Rename', icon: icons.rename, hint: keyOf('file_rename'), disabled: multi, action: () => this.rename() },
+      { label: multi ? t('Hapus {0} item', this.selected.size) : t('Hapus'), icon: icons.trash, hint: keyOf('file_delete'), action: () => this.remove() },
       { sep: true },
       { label: t('Salin path'), icon: icons.copy, action: () => this.copyText(multi ? this.selPaths().join('\r\n') : full) },
       { label: t('Ubah izin (chmod)…'), disabled: multi, action: () => this.chmod(e) },
@@ -493,7 +495,7 @@ export class Sidebar {
       { sep: true },
       { label: t('Salin path folder ini'), icon: icons.copy, action: () => this.copyText(this.path) },
       { label: t('Buka di terminal'), icon: icons.follow, action: () => this.cdInTerminal(this.path) },
-      { label: 'Refresh', icon: icons.refresh, hint: 'F5', action: () => this.refresh(true) },
+      { label: 'Refresh', icon: icons.refresh, hint: keyOf('file_refresh'), action: () => this.refresh(true) },
     ]);
   }
 
