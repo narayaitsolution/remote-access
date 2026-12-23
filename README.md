@@ -5,7 +5,7 @@
 
 A portable SSH terminal and LAN remote desktop with split screens, an SFTP file sidebar, a VS Code-like editor and a built-in AI assistant.
 
-**[⬇ Download `RemoteTerminal.exe`](https://github.com/narayaitsolution/remote-access/releases/latest)**: one file, no installer (Windows 10/11). Experimental builds for Linux (`RemoteTerminal-linux-x64`) and macOS (`RemoteTerminal-macos.zip`) are on the same page.
+**[⬇ Download `RemoteTerminal.exe`](https://github.com/narayaitsolution/remote-access/releases/latest)**: one file, no installer (Windows 10/11). Experimental builds for Linux (`RemoteTerminal-linux-x64`) and macOS (`RemoteTerminal-macos.zip`) are on the same page; see [Installation](#installation).
 
 ## Features
 
@@ -36,9 +36,47 @@ Computers on the same network (or VPN) that run Remote Terminal can control each
 |---|---|
 | Windows 10/11 | The lock screen and administrator (UAC) prompts cannot be shown. Programs running as administrator can only be controlled when Remote Terminal runs as administrator too. |
 | Linux (experimental) | Xorg/X11 sessions only, not Wayland. |
-| macOS (experimental) | Allow *Screen Recording* and *Accessibility* in System Settings. The app is not notarized: right-click → *Open* the first time. |
+| macOS (experimental) | Allow *Screen Recording* and *Accessibility* in System Settings. See [Installation](#installation) for the first start. |
 
 The default port is 47620 (TCP, plus UDP for the search). Sound, printers and copying files through the clipboard are not included.
+
+## Installation
+
+Linux and macOS builds are included from version 15.0 on.
+
+### Windows 10/11
+
+Put `RemoteTerminal.exe` in a folder of its own and run it. Settings are saved next to it. If Windows Firewall asks when you allow remote desktop, allow private networks.
+
+### Linux x64 (experimental)
+
+For Ubuntu 22.04 / 24.04, Linux Mint 21 / 22 and other distributions with GTK 3, WebKitGTK 4.1 and glibc 2.34 or newer. In the folder with the downloaded file:
+
+```bash
+sudo apt install libwebkit2gtk-4.1-0
+mkdir -p ~/RemoteTerminal && mv RemoteTerminal-linux-x64 ~/RemoteTerminal/
+cd ~/RemoteTerminal
+chmod +x RemoteTerminal-linux-x64
+./RemoteTerminal-linux-x64
+```
+
+To control this computer from another one:
+
+- Use an **Xorg/X11** session: `echo $XDG_SESSION_TYPE` must print `x11`. Linux Mint Xfce uses it by default; on Ubuntu 24.04 choose *Ubuntu on Xorg* with the gear on the login screen.
+- If the firewall is on (`sudo ufw status`), open the port for your own network, for example:
+  ```bash
+  sudo ufw allow from 192.168.1.0/24 to any port 47620
+  ```
+- You must be logged in to the desktop with the app running. To start it at login, add it to your desktop's autostart (Xfce: *Session and Startup* → *Application Autostart*).
+- `hostname -I` shows the IP address, in case the search does not find the computer.
+
+### macOS (experimental)
+
+1. Unzip `RemoteTerminal-macos.zip` and move the app to *Applications*.
+2. The app is not notarized, so macOS blocks the first start. Open it once, then go to *System Settings → Privacy & Security* and choose *Open Anyway*.
+3. To control this Mac from another computer, allow the app under *Privacy & Security* → *Screen Recording* and *Accessibility*, then reopen it.
+
+On Linux and macOS, passwords cannot be saved yet and are asked for on every connection.
 
 ## AI assistant
 
