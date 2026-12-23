@@ -30,6 +30,11 @@ const FEATURES: { title: [string, string]; items: [string, string, string][] }[]
     ['Klik mouse sampai ke program di layar (tab dan tombol opencode, htop, panel tmux)', 'Mouse clicks reach programs on the screen (opencode tabs and buttons, htop, tmux panes)', '11.0'],
     ['Teks yang dipotong sesuai lebar layar disambung kembali saat disalin', 'Lines wrapped at the screen width are joined again when copied', '2.1'],
   ] },
+  { title: ['Remote Desktop', 'Remote desktop'], items: [
+    ['Remote komputer lain di jaringan lokal yang memakai Remote Terminal (Windows; Linux dan macOS eksperimental)', 'Control other computers on the local network running Remote Terminal (Windows; Linux and macOS experimental)', '15.0'],
+    ['Respons cepat didahulukan; kualitas gambar naik bertahap mengikuti koneksi', 'Response time first; picture quality rises step by step with the connection', '15.0'],
+    ['Clipboard teks bersama (Ctrl+C / Ctrl+V) dan file komputer tujuan di sidebar', 'Shared text clipboard (Ctrl+C / Ctrl+V) and the other computer\'s files in the sidebar', '15.0'],
+  ] },
   { title: ['File (sidebar SFTP)', 'Files (SFTP sidebar)'], items: [
     ['Sidebar mengikuti folder terminal; ikon file sama dengan Windows Explorer', 'The sidebar follows the terminal folder; file icons match Windows Explorer', '8.2'],
     ['Upload/download dengan tombol atau drag & drop, progress per file', 'Upload/download with buttons or drag & drop, progress per file', '11.0'],

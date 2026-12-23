@@ -78,6 +78,22 @@ export function DeleteProfile(arg1) {
   return window['go']['main']['App']['DeleteProfile'](arg1);
 }
 
+export function DesktopEndpoint(arg1) {
+  return window['go']['main']['App']['DesktopEndpoint'](arg1);
+}
+
+export function DesktopEvents(arg1) {
+  return window['go']['main']['App']['DesktopEvents'](arg1);
+}
+
+export function DesktopHostInfo() {
+  return window['go']['main']['App']['DesktopHostInfo']();
+}
+
+export function DesktopSend(arg1, arg2) {
+  return window['go']['main']['App']['DesktopSend'](arg1, arg2);
+}
+
 export function DownloadDialog(arg1, arg2) {
   return window['go']['main']['App']['DownloadDialog'](arg1, arg2);
 }
@@ -92,6 +108,10 @@ export function EditLocally(arg1, arg2) {
 
 export function FileIcons(arg1) {
   return window['go']['main']['App']['FileIcons'](arg1);
+}
+
+export function FindDesktops() {
+  return window['go']['main']['App']['FindDesktops']();
 }
 
 export function GetAppLocation() {
@@ -128,6 +148,10 @@ export function Info(arg1) {
 
 export function InstallDep(arg1) {
   return window['go']['main']['App']['InstallDep'](arg1);
+}
+
+export function KickDesktopClient(arg1) {
+  return window['go']['main']['App']['KickDesktopClient'](arg1);
 }
 
 export function ListAIProviders() {
@@ -220,6 +244,10 @@ export function SaveProfile(arg1) {
 
 export function SaveSettings(arg1) {
   return window['go']['main']['App']['SaveSettings'](arg1);
+}
+
+export function SetDesktopHost(arg1, arg2, arg3) {
+  return window['go']['main']['App']['SetDesktopHost'](arg1, arg2, arg3);
 }
 
 export function SetUnsavedCount(arg1) {

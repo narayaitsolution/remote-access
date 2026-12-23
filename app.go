@@ -10,10 +10,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	goruntime "runtime"
 	"slices"
 	"strings"
 	"sync"
 	"time"
+
+	"remote-terminal/rdesk"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 )
@@ -40,6 +43,9 @@ type App struct {
 
 	ai aiState
 
+	host  hostState // remote desktop to this computer
+	uiSrv uiServer  // remote desktop views
+
 	emitHook func(name string, data any) // replaces UI events in tests
 	unsaved  int                         // unsaved editor files
 }
@@ -60,10 +66,14 @@ func (a *App) startup(ctx context.Context) {
 	if err != nil {
 		a.cfgErr = err.Error()
 	}
+	go a.startHostAtLaunch()
 }
 
 func (a *App) shutdown(ctx context.Context) {
 	a.shutdownAI()
+	a.host.mu.Lock()
+	a.stopHostLocked()
+	a.host.mu.Unlock()
 	a.sessMu.Lock()
 	defer a.sessMu.Unlock()
 	for _, s := range a.sessions {
@@ -105,6 +115,7 @@ type AppState struct {
 	ConfigPath string        `json:"configPath"`
 	ConfigErr  string        `json:"configError"`
 	Lang       string        `json:"lang"` // language in use: "id" or "en"
+	OS         string        `json:"os"`   // "windows", "linux" or "darwin"
 }
 
 func (a *App) GetState() AppState {
@@ -114,19 +125,34 @@ func (a *App) GetState() AppState {
 	for _, p := range a.cfg.Profiles {
 		views = append(views, p.view())
 	}
-	return AppState{Settings: a.cfg.Settings, Profiles: views, ConfigPath: a.cfgPath, ConfigErr: a.cfgErr, Lang: curLang()}
+	return AppState{Settings: a.cfg.Settings, Profiles: views, ConfigPath: a.cfgPath, ConfigErr: a.cfgErr, Lang: curLang(), OS: goruntime.GOOS}
 }
 
 func (a *App) SaveProfile(in ProfileInput) (ProfileView, error) {
 	in.Name, in.Host, in.User = strings.TrimSpace(in.Name), strings.TrimSpace(in.Host), strings.TrimSpace(in.User)
+	desk := in.Type == typeDesktop
+	if desk && in.User == "" {
+		in.User = "remote" // the host only checks the password
+	}
 	if in.Host == "" || in.User == "" {
 		return ProfileView{}, errors.New(L("host dan user wajib diisi", "host and user are required"))
 	}
 	if in.Port <= 0 || in.Port > 65535 {
 		in.Port = 22
+		if desk {
+			in.Port = rdesk.DefaultPort
+		}
 	}
 	if in.Name == "" {
 		in.Name = in.User + "@" + in.Host
+		if desk {
+			in.Name = in.Host
+		}
+	}
+	if desk {
+		in.Type, in.AuthType, in.TmuxSession, in.MAC = typeDesktop, "", "", ""
+	} else {
+		in.Type = ""
 	}
 	a.cfgMu.Lock()
 	defer a.cfgMu.Unlock()
@@ -136,7 +162,7 @@ func (a *App) SaveProfile(in ProfileInput) (ProfileView, error) {
 			idx = i
 		}
 	}
-	p := Profile{ID: in.ID, Name: in.Name, Host: in.Host, Port: in.Port, User: in.User, TmuxSession: strings.TrimSpace(in.TmuxSession), MAC: strings.TrimSpace(in.MAC)}
+	p := Profile{ID: in.ID, Type: in.Type, Name: in.Name, Host: in.Host, Port: in.Port, User: in.User, TmuxSession: strings.TrimSpace(in.TmuxSession), MAC: strings.TrimSpace(in.MAC)}
 	if p.MAC != "" && !slices.Contains(libraryMACs(), p.MAC) {
 		return ProfileView{}, fmt.Errorf(L("MAC %s tidak didukung", "MAC %s is not supported"), p.MAC)
 	}
@@ -249,7 +275,13 @@ func (a *App) Connect(profileID, password string, savePassword bool, cols, rows 
 		}
 	}
 	s := newSession(a, p, pw, cols, rows)
-	if err := s.connect(startScript("", p.TmuxSession)); err != nil {
+	if p.Type == typeDesktop {
+		s.desk = newDesktop(a.clipboard())
+		err = s.connectDesktop()
+	} else {
+		err = s.connect(startScript("", p.TmuxSession))
+	}
+	if err != nil {
 		if isAuthError(err) {
 			return "", errors.New("auth:" + authMessage(p, err))
 		}
@@ -271,7 +303,7 @@ func (a *App) Connect(profileID, password string, savePassword bool, cols, rows 
 	a.sessions[s.ID] = s
 	a.sessMu.Unlock()
 	s.setState(stateConnected, "")
-	go s.run()
+	s.start()
 	return s.ID, nil
 }
 
@@ -482,8 +514,12 @@ func (a *App) CancelTransfer(id string) {
 	}
 }
 
-// OpenLocalFolder shows a downloaded folder in Explorer.
+// OpenLocalFolder shows a downloaded folder in Explorer (or the system's file manager).
 func (a *App) OpenLocalFolder(dir string) {
+	if goruntime.GOOS != "windows" {
+		shellOpen(filepath.Clean(dir))
+		return
+	}
 	exec.Command("explorer", filepath.Clean(dir)).Start()
 }
 

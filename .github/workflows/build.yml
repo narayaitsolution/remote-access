@@ -1,5 +1,6 @@
 # Tests every push / pull request. Pushing a version tag (v8.4, v9.0, …) also
-# builds RemoteTerminal.exe and publishes it on GitHub Releases.
+# builds RemoteTerminal.exe and publishes it on GitHub Releases, followed by the
+# Linux and macOS builds.
 name: Build
 
 on:
@@ -84,4 +85,72 @@ jobs:
         with:
           name: RemoteTerminal-exe
           path: build/bin/RemoteTerminal.exe
+          retention-days: 14
+
+  # Added to the release after the Windows job has created it.
+  other-systems:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            file: RemoteTerminal-linux-x64
+          - os: macos-latest
+            file: RemoteTerminal-macos.zip
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Linux libraries
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev xvfb
+
+      - name: Install Wails CLI
+        run: go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.1
+
+      - name: Remote desktop tests (Linux, on a virtual screen)
+        if: runner.os == 'Linux'
+        run: RDESK_INPUT_TEST=1 xvfb-run -a -s "-screen 0 1920x1080x24" go test ./rdesk
+
+      - name: Remote desktop tests (macOS)
+        if: runner.os == 'macOS'
+        run: go test ./rdesk
+
+      - name: Build (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          wails build -trimpath -tags webkit2_41 -ldflags "-s -w" -o ${{ matrix.file }}
+          mv build/bin/${{ matrix.file }} .
+
+      - name: Build (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          wails build -trimpath -platform darwin/universal -ldflags "-s -w"
+          app=$(ls -d build/bin/*.app | head -1)
+          codesign --force --deep -s - "$app"
+          ditto -c -k --keepParent "$app" ${{ matrix.file }}
+
+      - name: Add to the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ matrix.file }}
+
+      - name: Keep the build as an artifact
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.file }}
+          path: ${{ matrix.file }}
           retention-days: 14

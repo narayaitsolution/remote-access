@@ -117,6 +117,7 @@ export class Sidebar {
     const changed = this.pane !== p;
     this.pane = p;
     this.followBtn.classList.toggle('on', p.sb.follow);
+    this.followBtn.classList.toggle('hidden', !!p.desk);
     if (p.connected) {
       if (changed || this.boundSession !== p.sessionId) {
         this.boundSession = p.sessionId;
@@ -473,8 +474,10 @@ export class Sidebar {
       { label: multi ? t('Hapus {0} item', this.selected.size) : t('Hapus'), icon: icons.trash, hint: keyOf('file_delete'), action: () => this.remove() },
       { sep: true },
       { label: t('Salin path'), icon: icons.copy, action: () => this.copyText(multi ? this.selPaths().join('\r\n') : full) },
-      { label: t('Ubah izin (chmod)…'), disabled: multi, action: () => this.chmod(e) },
-      { label: t('Buka di terminal'), icon: icons.follow, disabled: multi, action: () => this.cdInTerminal(e.isDir ? full : this.path) },
+      ...(this.pane?.desk ? [] : [
+        { label: t('Ubah izin (chmod)…'), disabled: multi, action: () => this.chmod(e) },
+        { label: t('Buka di terminal'), icon: icons.follow, disabled: multi, action: () => this.cdInTerminal(e.isDir ? full : this.path) },
+      ]),
     );
     if (e.isDir && !multi) {
       items.push({ sep: true },
@@ -494,7 +497,7 @@ export class Sidebar {
       { label: t('Folder baru'), icon: icons.folderPlus, action: () => this.newFolder() },
       { sep: true },
       { label: t('Salin path folder ini'), icon: icons.copy, action: () => this.copyText(this.path) },
-      { label: t('Buka di terminal'), icon: icons.follow, action: () => this.cdInTerminal(this.path) },
+      ...(this.pane.desk ? [] : [{ label: t('Buka di terminal'), icon: icons.follow, action: () => this.cdInTerminal(this.path) }]),
       { label: 'Refresh', icon: icons.refresh, hint: keyOf('file_refresh'), action: () => this.refresh(true) },
     ]);
   }

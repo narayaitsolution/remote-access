@@ -16,6 +16,7 @@ func (a *App) ResetSettings() error {
 	}
 	cfg := defaultConfig()
 	cfg.Profiles, cfg.AIProviders = a.cfg.Profiles, a.cfg.AIProviders
+	cfg.Desktop = a.cfg.Desktop // access to this computer must not silently change
 	// Not a preference: the first-run environment check need not show again.
 	cfg.Settings.SetupDone = a.cfg.Settings.SetupDone
 	if err := saveConfig(a.cfgPath, cfg); err != nil {

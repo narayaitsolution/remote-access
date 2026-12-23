@@ -114,6 +114,9 @@ func (s *Session) remove(paths []string) error {
 		if p == "" || p == "/" {
 			continue
 		}
+		if isDriveRoot(p) {
+			return errors.New(L("drive tidak bisa dihapus", "a drive cannot be deleted"))
+		}
 		st, err := c.Lstat(p)
 		if err != nil {
 			return err
@@ -128,6 +131,12 @@ func (s *Session) remove(paths []string) error {
 		}
 	}
 	return nil
+}
+
+// isDriveRoot matches "/C:" and "/C:/" (a remote desktop host running Windows).
+func isDriveRoot(p string) bool {
+	p = strings.Trim(p, "/")
+	return len(p) == 2 && p[1] == ':'
 }
 
 func (s *Session) chmod(p, mode string) error {
