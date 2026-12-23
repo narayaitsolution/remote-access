@@ -3,19 +3,42 @@
 [![Latest release](https://img.shields.io/github/v/release/narayaitsolution/remote-access)](https://github.com/narayaitsolution/remote-access/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-A portable SSH terminal for Windows with split screens, an SFTP file sidebar, a VS Code-like editor and a built-in AI assistant.
+A portable SSH terminal and LAN remote desktop with split screens, an SFTP file sidebar, a VS Code-like editor and a built-in AI assistant.
 
-**[⬇ Download `RemoteTerminal.exe`](https://github.com/narayaitsolution/remote-access/releases/latest)**: one file, no installer (Windows 10/11).
+**[⬇ Download `RemoteTerminal.exe`](https://github.com/narayaitsolution/remote-access/releases/latest)**: one file, no installer (Windows 10/11). Experimental builds for Linux (`RemoteTerminal-linux-x64`) and macOS (`RemoteTerminal-macos.zip`) are on the same page.
 
 ## Features
 
 - **Split screen & tabs**: split any pane vertically or horizontally, as often as you like, and move between panes with `Alt+Arrow`.
+- **Remote desktop on your LAN**: control another computer running Remote Terminal, with a shared clipboard and its files in the sidebar. See [below](#remote-desktop).
 - **SFTP sidebar, on by default**: browse, upload, download and edit server files. It follows the terminal's current folder, even inside tmux. Drag & drop from Explorer works.
 - **tmux support**: connect straight into a named tmux session. After a network drop the app reconnects to the same session. The mouse wheel scrolls tmux history.
 - **Copy that just works**: select to copy, right-click to paste, in a plain shell, in tmux and in programs like opencode or htop.
 - **Code editor**: Monaco (the editor of VS Code) with highlighting for 70+ languages, autocomplete and `Ctrl+S` to save to the server. Also includes PDF, Markdown and image viewers, and Office files open in Word/Excel/PowerPoint with automatic upload.
 - **Secure logins**: password or SSH key, encrypted with Windows DPAPI, with `known_hosts` checking. The SSH MAC can optionally be fixed per server.
 - **Portable**: settings and servers live in `config.toml` next to the `.exe`. The UI is in English or Indonesian.
+
+## Remote desktop
+
+Computers on the same network (or VPN) that run Remote Terminal can control each other. There is no account and no server in between.
+
+1. **On the computer to control**: click the monitor icon at the top, enter an access password and press *Apply*.
+2. **On your computer**: *New server* → *Remote Desktop*. Computers on the network are found automatically; otherwise enter the IP address.
+3. On the first connection, compare the fingerprint with the one shown on the other computer.
+
+- **Speed first**: only the parts of the screen that changed are sent. The quality starts low, rises step by step while the connection keeps up, ends pixel-exact when the picture stands still, and drops at once when the connection slows down.
+- **Fits your pane**, follows resolution changes on the other side, and lets you pick a monitor.
+- **Shared clipboard** for text: `Ctrl+C` on one side, `Ctrl+V` on the other. Between a Mac and other systems, Ctrl and Cmd change places.
+- **Files**: the sidebar shows the other computer's files, with the same upload, download and editing as for SSH servers.
+- **Security**: encrypted (SSH), only local-network and VPN addresses are accepted, wrong passwords are limited, and the password is stored as a bcrypt hash. The controlled computer sees who is connected and can disconnect them.
+
+| Computer to control | Notes |
+|---|---|
+| Windows 10/11 | The lock screen and administrator (UAC) prompts cannot be shown. Programs running as administrator can only be controlled when Remote Terminal runs as administrator too. |
+| Linux (experimental) | Xorg/X11 sessions only, not Wayland. |
+| macOS (experimental) | Allow *Screen Recording* and *Accessibility* in System Settings. The app is not notarized: right-click → *Open* the first time. |
+
+The default port is 47620 (TCP, plus UDP for the search). Sound, printers and copying files through the clipboard are not included.
 
 ## AI assistant
 
@@ -62,7 +85,7 @@ go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.1   # once
 go test ./...      # tests (in-process fake SSH/SFTP server)
 ```
 
-Releases: bump `version.go` and `wails.json`, add a row below and a section to [`CHANGELOG.id.md`](CHANGELOG.id.md), then push a `v<version>` tag. GitHub Actions publishes the `.exe`. A new feature raises the major number; fixes raise the minor.
+Releases: bump `version.go` and `wails.json`, add a row below and a section to [`CHANGELOG.id.md`](CHANGELOG.id.md), then push a `v<version>` tag. GitHub Actions publishes the `.exe` and the Linux and macOS builds. A new feature raises the major number; fixes raise the minor.
 
 ## Version history
 
@@ -73,6 +96,7 @@ The full Indonesian changelog is in [`CHANGELOG.id.md`](CHANGELOG.id.md) and in 
 
 | Version | Type | Changes |
 |---|---|---|
+| **15.0** | Feature | **Remote desktop** between computers on the local network that run Remote Terminal: automatic quality that puts response time first, shared text clipboard, the other computer's files in the sidebar, network search, monitor choice. Allow access with the monitor icon at the top. Experimental builds for Linux and macOS. |
 | **14.1** | Fix | **Agent mode** shows every action on the main screen (former hidden commands are typed in a terminal, `cat` / `ls -la` for reading files and folders); reasoning, questions and confirmations stay in the AI Sidebar. |
 | **14.0** | Feature | **Keymap** (gear icon, formerly a wrench → *Keymap*): lists the shortcuts and lets you change, clear or restore each one; saved in `config.toml`. |
 | **13.1** | Fix | *Reset settings* button in the supporting-programs window (wrench icon): re-creates `config.toml` with the default settings and reopens the app. Servers, passwords, `known_hosts` and AI providers are kept. |

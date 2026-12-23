@@ -5,6 +5,7 @@ import { WebglAddon } from '@xterm/addon-webgl';
 import { Close, Connect, ConnectSibling, Reconnect, Resize, Write, WriteBinary } from '../wailsjs/go/main/App';
 import { ClipboardGetText, ClipboardSetText, EventsOn } from '../wailsjs/runtime/runtime';
 import { askPassword, Picker } from './picker';
+import { DesktopView } from './desktop';
 import { hooks, refreshState, store, type ProfileView } from './state';
 import { viewFor, type FileView } from './viewers';
 import { errMsg, h, openModal, toast } from './ui';
@@ -46,6 +47,8 @@ export class Pane {
   editor: FileView | null = null;
   /** The terminal pane whose connection the editor uses (for sidebar and AI). */
   editorSrc: Pane | null = null;
+  /** Set when this pane shows a remote desktop. */
+  desk: DesktopView | null = null;
 
   constructor(showPicker = true) {
     this.badge = h('div', { class: 'pane-badge hidden' });
@@ -60,6 +63,7 @@ export class Pane {
 
   focus() {
     if (this.editor) this.editor.focus();
+    else if (this.desk) this.desk.focus();
     else if (this.term) this.term.focus();
     else this.picker?.focus();
   }
@@ -162,6 +166,8 @@ export class Pane {
     if (this.sessionId) Close(this.sessionId);
     this.sessionId = '';
     this.outQ = [];
+    this.desk?.dispose();
+    this.desk = null;
     this.term?.dispose();
     this.term = null;
     this.fit = null;
@@ -169,6 +175,7 @@ export class Pane {
   }
 
   refit() {
+    this.desk?.fit();
     if (!this.term || !this.fit) return;
     if (this.el.clientWidth < 20 || this.el.clientHeight < 20) return;
     requestAnimationFrame(() => {
@@ -236,6 +243,7 @@ export class Pane {
       if (!r) return;
       password = r.password; save = r.save;
     }
+    if (p.type === 'desktop') return this.startDesktop(p, password, save);
     this.profile = p;
     this.title = p.name;
     if (!this.term) this.mountTerm();
@@ -266,6 +274,67 @@ export class Pane {
       this.status(t('Gagal konek: ') + errMsg(e), '31');
       this.status(t('Enter = coba lagi · Esc = kembali ke daftar server'));
       this.failedRetry = () => { this.term!.write('\r\n'); this.start(p, password, false); };
+    }
+  }
+
+  /** A message in the middle of the pane, for remote desktops (no terminal to write to). */
+  private message(text: string, ...buttons: [string, () => void][]) {
+    this.el.querySelector('.desk-message')?.remove();
+    if (!text) return;
+    this.el.append(h('div', { class: 'desk-message' }, h('div', {}, text),
+      h('div', { class: 'desk-message-buttons' }, ...buttons.map(([label, fn], i) =>
+        h('button', { class: 'btn' + (i ? '' : ' primary'), onclick: fn }, label)))));
+  }
+
+  private async startDesktop(p: ProfileView, password: string, save: boolean): Promise<void> {
+    this.profile = p;
+    this.title = p.name;
+    this.sb.follow = false; // there is no terminal folder to follow
+    this.picker?.dispose();
+    this.picker = null;
+    this.el.replaceChildren(this.badge);
+    this.setState('connecting');
+    this.message(t('Menghubungkan ke {0} …', `${p.host}:${p.port}`));
+    const back: [string, () => void] = [t('Daftar server'), () => this.showPicker()];
+    try {
+      const id = await Connect(p.id, password, save, 80, 24);
+      if (this.disposed) { Close(id); return; }
+      this.sessionId = id;
+      this.message('');
+      this.desk = new DesktopView(id, () => hooks.toggleFullscreen());
+      this.el.prepend(this.desk.el);
+      this.unsubs.push(EventsOn('s:' + id, (st: { state: string; msg: string }) => this.onDesktopState(st)));
+      this.setState('connected');
+      if (save) refreshState();
+      if (hooks.activePane() === this) this.focus();
+    } catch (e) {
+      if (this.disposed) return;
+      if (String(e).startsWith('auth:')) {
+        const r = await askPassword(p, errMsg(e));
+        if (!r) { this.showPicker(); return; }
+        return this.startDesktop(p, r.password, r.save);
+      }
+      this.setState('failed');
+      this.message(t('Gagal konek: ') + errMsg(e), [t('Coba lagi'), () => this.startDesktop(p, password, false)], back);
+    }
+  }
+
+  private onDesktopState(st: { state: string; msg: string }) {
+    const desk = this.desk;
+    if (!desk) return;
+    desk.live = st.state === 'connected';
+    this.badge.classList.toggle('hidden', st.state !== 'reconnecting');
+    const again: [string, () => void] = [t('Sambung ulang'), () => {
+      this.message(t('Menyambung ulang…'));
+      this.setState('connecting');
+      Reconnect(this.sessionId, '').catch(e => this.onDesktopState({ state: 'error', msg: errMsg(e) }));
+    }];
+    const back: [string, () => void] = [t('Daftar server'), () => this.showPicker()];
+    switch (st.state) {
+      case 'connected': this.message(''); this.setState('connected'); break;
+      case 'reconnecting': this.badge.textContent = st.msg || t('Menyambung ulang…'); this.setState('reconnecting'); break;
+      case 'exited': this.message(t('Sesi diakhiri oleh komputer tujuan.'), again, back); this.setState('ended'); break;
+      case 'error': this.message(st.msg, again, back); this.setState('ended'); break;
     }
   }
 
@@ -369,7 +438,10 @@ export class Pane {
     }
   }
 
+  private disposed = false;
+
   dispose() {
+    this.disposed = true;
     hooks.paneDisposed(this);
     this.ro.disconnect();
     this.teardownTerm();

@@ -64,6 +64,8 @@ type Session struct {
 	closed    bool
 	closeCh   chan struct{}
 
+	desk *desktop // remote desktop instead of a shell
+
 	sftpMu sync.Mutex
 	sftpc  *sftp.Client
 }
@@ -279,7 +281,12 @@ func (s *Session) reconnectLoop() bool {
 		tmux := s.tmux
 		s.mu.Unlock()
 		s.setState(stateReconnecting, fmt.Sprintf(L("Menyambung ulang… (percobaan %d)", "Reconnecting… (attempt %d)"), attempt))
-		err := s.connect(startScript(tmux, ""))
+		var err error
+		if s.desk != nil {
+			err = s.connectDesktop()
+		} else {
+			err = s.connect(startScript(tmux, ""))
+		}
 		if err == nil {
 			s.setState(stateConnected, "")
 			return true
@@ -312,13 +319,28 @@ func (s *Session) restart(pw string) error {
 	if tmux == "" {
 		script = startScript("", s.prof.TmuxSession)
 	}
-	if err := s.connect(script); err != nil {
+	var err error
+	if s.desk != nil {
+		err = s.connectDesktop()
+	} else {
+		err = s.connect(script)
+	}
+	if err != nil {
 		s.setState(stateError, err.Error())
 		return err
 	}
 	s.setState(stateConnected, "")
-	go s.run()
+	s.start()
 	return nil
+}
+
+// start begins serving a connected session in the background.
+func (s *Session) start() {
+	if s.desk != nil {
+		go s.runDesktop()
+	} else {
+		go s.run()
+	}
 }
 
 // tracker refreshes tmux/cwd info periodically so a reconnect knows where to return.
@@ -466,6 +488,12 @@ func (s *Session) getSFTP() (*sftp.Client, error) {
 	if client == nil || state != stateConnected {
 		return nil, errors.New(L("tidak terhubung", "not connected"))
 	}
+	if s.desk != nil {
+		var err error
+		if client, err = s.filesClient(); err != nil {
+			return nil, err
+		}
+	}
 	c, err := sftp.NewClient(client,
 		sftp.UseConcurrentWrites(true),
 		sftp.UseConcurrentReads(true),
@@ -482,6 +510,14 @@ func (s *Session) closeSFTP() {
 	if s.sftpc != nil {
 		s.sftpc.Close()
 		s.sftpc = nil
+	}
+	if s.desk != nil {
+		s.desk.mu.Lock()
+		if s.desk.files != nil {
+			s.desk.files.Close()
+			s.desk.files = nil
+		}
+		s.desk.mu.Unlock()
 	}
 	s.sftpMu.Unlock()
 }
@@ -501,6 +537,9 @@ func authMessage(p Profile, err error) string {
 	var ae *authError
 	if errors.As(err, &ae) {
 		return ae.msg
+	}
+	if p.Type == typeDesktop {
+		return L("Password akses salah, atau terlalu banyak percobaan (tunggu 1 menit)", "Wrong access password, or too many attempts (wait 1 minute)")
 	}
 	if p.authType() == "key" {
 		return L("Key ditolak server. Pastikan public key sudah ada di ~/.ssh/authorized_keys di server.", "The server rejected the key. Make sure the public key is in ~/.ssh/authorized_keys on the server.")

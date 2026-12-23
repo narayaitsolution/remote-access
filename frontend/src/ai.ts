@@ -325,22 +325,24 @@ export class AIPanel {
     this.setBusy(c, true);
     // Chat works without a server; the context just tells the AI what is available.
     const prof = p.profile;
-    const context = prof
+    const context = prof?.type === 'desktop'
+      ? `The user is viewing a graphical remote desktop (${prof.name}), not a terminal, so the tools are unavailable; just chat.`
+      : prof
       ? `The user's terminal is an SSH session to server "${prof.name}" (${prof.user}@${prof.host}:${prof.port}).`
       : `The user's terminal is not connected to any server yet, so the tools are unavailable; just chat.`;
     let live = '';
     const w = c.work.connected ? c.work : p;
-    if (w.connected) {
+    if (w.connected && !w.desk) {
       try {
         const info = await Info(w.sessionId);
         const name = `T${c.terminals.indexOf(w) + 1 || 1}`;
         live = `[Working terminal ${name}: ${info.tmux ? `tmux session "${info.tmux}"` : 'plain shell'}, foreground program: ${info.cmd || '?'}, directory: ${info.cwd || '?'}` +
           (c.terminals.length > 1 ? `; terminals: ${c.terminals.map((t, i) => `T${i + 1}${t === c.work ? ' (working)' : ''}`).join(', ')}` : '') + ']\n';
       } catch { /* not critical */ }
-    } else if (prof) {
+    } else if (prof && !w.desk) {
       live = '[Terminal currently disconnected]\n';
     }
-    if (store.settings.aiAgentMode && prof) live = '[AGENT MODE]\n' + live;
+    if (store.settings.aiAgentMode && prof && prof.type !== 'desktop') live = '[AGENT MODE]\n' + live;
     try {
       await AISend(c.id, c.provider, store.settings.aiModels[c.provider] || this.modelSel.value || '', live + text, context);
     } catch (e) {

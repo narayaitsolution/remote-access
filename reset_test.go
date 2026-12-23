@@ -18,6 +18,8 @@ func TestResetSettings(t *testing.T) {
 	a.cfg.Settings.Language = "en"
 	a.cfg.Settings.SetupDone = true
 	a.cfg.Settings.Keys["new_tab"] = "Ctrl+Y"
+	a.cfg.Desktop = DesktopConfig{Enabled: true, Port: 5000, PasswordHash: "h"}
+	desk := a.cfg.Desktop
 	servers, providers := a.cfg.Profiles, a.cfg.AIProviders
 
 	if err := a.ResetSettings(); err != nil {
@@ -33,7 +35,7 @@ func TestResetSettings(t *testing.T) {
 	if s.FontSize != want.FontSize || s.Language != "" || !s.SetupDone || !reflect.DeepEqual(s.Keys, want.Keys) {
 		t.Fatalf("settings not reset: %+v", s)
 	}
-	if !reflect.DeepEqual(cfg.Profiles, servers) || !reflect.DeepEqual(cfg.AIProviders, providers) {
+	if !reflect.DeepEqual(cfg.Profiles, servers) || !reflect.DeepEqual(cfg.AIProviders, providers) || cfg.Desktop != desk {
 		t.Fatalf("servers or providers changed: %+v %+v", cfg.Profiles, cfg.AIProviders)
 	}
 

@@ -46,6 +46,7 @@ type Settings struct {
 // Profile is one saved server ([[profile]] in config.toml).
 type Profile struct {
 	ID          string `toml:"id"`
+	Type        string `toml:"type,omitempty"` // empty = SSH terminal, "desktop" = remote desktop
 	Name        string `toml:"name"`
 	Host        string `toml:"host"`
 	Port        int    `toml:"port"`
@@ -57,6 +58,9 @@ type Profile struct {
 	MAC         string `toml:"mac,omitempty"` // SSH MAC algorithm; empty = negotiated automatically
 }
 
+// typeDesktop is the Type of a remote desktop profile.
+const typeDesktop = "desktop"
+
 func (p Profile) authType() string {
 	if p.AuthType == "key" {
 		return "key"
@@ -67,6 +71,7 @@ func (p Profile) authType() string {
 // ProfileView is what the UI sees: never the password itself.
 type ProfileView struct {
 	ID          string `json:"id"`
+	Type        string `json:"type"`
 	Name        string `json:"name"`
 	Host        string `json:"host"`
 	Port        int    `json:"port"`
@@ -81,6 +86,7 @@ type ProfileView struct {
 // ProfileInput is sent by the UI when creating or editing a profile.
 type ProfileInput struct {
 	ID           string `json:"id"`
+	Type         string `json:"type"`
 	Name         string `json:"name"`
 	Host         string `json:"host"`
 	Port         int    `json:"port"`
@@ -99,6 +105,7 @@ type Config struct {
 	Profiles []Profile `toml:"profile"`
 	// Extra AI providers speaking the OpenAI chat-completions API.
 	AIProviders []AIProviderConfig `toml:"ai_provider"`
+	Desktop     DesktopConfig      `toml:"desktop"` // remote desktop to this computer
 }
 
 func defaultKeys() map[string]string {
@@ -194,6 +201,9 @@ func defaultConfig() Config {
 func configDir() string {
 	if exe, err := os.Executable(); err == nil {
 		dir := filepath.Dir(exe)
+		if strings.HasSuffix(dir, ".app/Contents/MacOS") {
+			return userConfigDir() // files inside a macOS app bundle would break its signature
+		}
 		probe := filepath.Join(dir, ".write-test")
 		if f, err := os.Create(probe); err == nil {
 			f.Close()
@@ -201,6 +211,10 @@ func configDir() string {
 			return dir
 		}
 	}
+	return userConfigDir()
+}
+
+func userConfigDir() string {
 	if app, err := os.UserConfigDir(); err == nil {
 		dir := filepath.Join(app, "RemoteTerminal")
 		os.MkdirAll(dir, 0o700)
@@ -260,7 +274,7 @@ func saveConfig(path string, cfg Config) error {
 }
 
 func (p Profile) view() ProfileView {
-	return ProfileView{ID: p.ID, Name: p.Name, Host: p.Host, Port: p.Port, User: p.User,
+	return ProfileView{ID: p.ID, Type: p.Type, Name: p.Name, Host: p.Host, Port: p.Port, User: p.User,
 		HasPassword: p.Password != "", AuthType: p.authType(), KeyPath: p.KeyPath, TmuxSession: p.TmuxSession, MAC: p.MAC}
 }
 

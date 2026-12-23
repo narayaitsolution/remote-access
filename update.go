@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -26,8 +27,19 @@ const (
 	updateRepo     = "narayaitsolution/remote-access"
 	updateAPI      = "https://api.github.com/repos/" + updateRepo + "/releases?per_page=30"
 	updateDLPrefix = "https://github.com/" + updateRepo + "/releases/download/"
-	updateExeName  = "RemoteTerminal.exe"
 )
+
+// updateExeName is the release file for this system.
+var updateExeName = map[string]string{
+	"linux":  "RemoteTerminal-linux-x64",
+	"darwin": "RemoteTerminal-macos.zip",
+}[runtime.GOOS]
+
+func init() {
+	if updateExeName == "" {
+		updateExeName = "RemoteTerminal.exe"
+	}
+}
 
 // ReleaseNote is what changed in one newer version.
 type ReleaseNote struct {

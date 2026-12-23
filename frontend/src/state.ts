@@ -5,6 +5,8 @@ import { setLang } from './i18n';
 import type { Pane } from './pane';
 
 export interface ProfileView {
+  /** '' = SSH terminal, 'desktop' = remote desktop. */
+  type: string;
   id: string; name: string; host: string; port: number; user: string;
   hasPassword: boolean; authType: string; keyPath: string; tmuxSession: string; mac: string;
 }
@@ -29,6 +31,8 @@ export const store = {
   profiles: [] as ProfileView[],
   configPath: '',
   configError: '',
+  /** 'windows', 'linux' or 'darwin'. */
+  os: 'windows',
   listeners: new Set<() => void>(),
 };
 
@@ -38,6 +42,7 @@ export async function refreshState() {
   store.profiles = (s.profiles || []) as unknown as ProfileView[];
   store.configPath = s.configPath;
   store.configError = s.configError;
+  store.os = s.os;
   setLang(s.lang);
   store.listeners.forEach(f => f());
 }
@@ -68,6 +73,7 @@ export const hooks = {
   revealPane: (_p: Pane) => {},
   paneDisposed: (_p: Pane) => {},
   toggleAI: () => {},
+  toggleFullscreen: () => {},
   filesChanged: () => {},
   showSetup: (_focus: string) => {},
   keysChanged: () => {},

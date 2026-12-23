@@ -9,6 +9,7 @@ import { Pane } from './pane';
 import { hooks, saveSettingsSoon, store } from './state';
 import type { Sidebar } from './sidebar';
 import { confirmDialog, h, isModalOpen } from './ui';
+import { showHost, watchHost } from './host';
 import { t } from './i18n';
 
 type Node = Leaf | Split;
@@ -55,6 +56,9 @@ export class Layout {
     const btn = (icon: string, title: string, fn: () => void) =>
       h('button', { class: 'icon-btn', title, html: icon, onclick: fn });
     titled(this.companionBtn, () => t('AI Companion: saran kode di editor (seperti Copilot), diminta dengan {0}. Klik untuk aktifkan/matikan, klik kanan untuk memilih provider & model.', keyLabel('editor_suggest')));
+    const hostBtn = btn(icons.monitor, '', () => showHost());
+    hostBtn.classList.add('host-toggle');
+    watchHost(hostBtn);
     this.el = h('div', { class: 'layout' },
       h('div', { class: 'topbar' },
         titled(btn(icons.sidebar, '', () => this.toggleSidebar()), () => t('Tampilkan/sembunyikan sidebar ({0})', keyLabel('toggle_sidebar'))),
@@ -62,6 +66,7 @@ export class Layout {
         titled(btn(icons.plus, '', () => this.newTab()), () => t('Tab baru ({0})', keyLabel('new_tab'))),
         titled(btn(icons.splitV, '', () => this.split('row')), () => t('Split vertikal ({0})', keyLabel('split_vertical'))),
         titled(btn(icons.splitH, '', () => this.split('col')), () => t('Split horizontal ({0})', keyLabel('split_horizontal'))),
+        hostBtn,
         btn(icons.settings, t('Program pendukung (cek & pasang), keymap, dan reset setting'), () => hooks.showSetup('')),
         btn(icons.info, t('Informasi: versi, fitur, bahasa, donasi, dan cek update'), () => showAbout()),
         this.companionBtn,
@@ -90,6 +95,7 @@ export class Layout {
       if (tab && tab !== this.cur) this.selectTab(tab);
     };
     hooks.closePane = p => this.closePane(p);
+    hooks.toggleFullscreen = () => { void this.toggleFullscreen(); };
     hooks.focusPane = p => this.focusPane(p);
     hooks.activePane = () => this.cur?.active ?? null;
     hooks.allPanes = () => this.tabs.flatMap(t => t.panes());
@@ -324,6 +330,9 @@ export class Layout {
     const is = (name: string) => matchKey(e, keyOf(name));
     let handled = true;
     const p = this.cur.active;
+    // A remote desktop gets every key except the few that lead back out of it.
+    if (p.desk?.el.contains(e.target as globalThis.Node) &&
+      !['new_tab', 'close_pane', 'toggle_sidebar', 'toggle_ai', 'fullscreen'].some(is)) return;
     if (is('new_tab')) this.newTab();
     else if (is('split_vertical')) this.split('row');
     else if (is('split_horizontal')) this.split('col');
@@ -359,7 +368,7 @@ export class Layout {
   }
 
   private onWheel(e: WheelEvent) {
-    if (!e.ctrlKey) return;
+    if (!e.ctrlKey || this.cur.active.desk?.el.contains(e.target as globalThis.Node)) return;
     e.preventDefault();
     e.stopPropagation();
     this.setFontSize(store.settings.fontSize + (e.deltaY < 0 ? 1 : -1));

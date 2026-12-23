@@ -3,6 +3,14 @@
 Fitur baru menaikkan angka utama (mis. 10.0 → 11.0); perbaikan dan perubahan kecil menaikkan angka di belakang titik (mis. 8.1 → 8.2).
 Bagian setiap versi di file ini ditampilkan di jendela Informasi aplikasi dan di jendela update.
 
+## 15.0
+- **Remote Desktop di jaringan lokal**: komputer yang menjalankan Remote Terminal bisa saling me-remote. Di komputer tujuan, klik ikon monitor di bagian atas, isi password akses, lalu *Terapkan*. Di komputer Anda: *Server baru* → *Remote Desktop*; komputer di jaringan yang sama dicari otomatis, atau isi alamat IP-nya.
+- **Gambar mengikuti koneksi**: respons cepat didahulukan. Kualitas mulai rendah, naik bertahap selama koneksi lancar sampai gambar tajam tanpa kompresi, dan langsung turun saat koneksi melambat. Ukuran gambar menyesuaikan panel dan perubahan resolusi di komputer tujuan; monitor bisa dipilih.
+- **Clipboard bersama**: teks yang disalin dengan Ctrl+C di satu komputer bisa langsung ditempel dengan Ctrl+V di komputer lain. Antara Mac dan Windows/Linux, Ctrl dan Cmd ditukar otomatis.
+- **File**: sidebar menampilkan file komputer tujuan untuk upload, download, rename, hapus, dan edit, lewat koneksi terpisah supaya gambar tidak tersendat.
+- **Keamanan**: koneksi terenkripsi, fingerprint diperiksa, hanya alamat jaringan lokal/VPN yang diterima, dan percobaan password dibatasi. Ada pemberitahuan saat seseorang terhubung, dan koneksinya bisa diputus.
+- **Linux dan macOS (eksperimental)**: rilis kini juga berisi aplikasi untuk Linux x64 dan macOS. Di Linux, layar yang bisa di-remote hanya sesi Xorg/X11.
+
 ## 14.1
 - **Mode Agen lebih terlihat**: semua aksi AI kini tampil di layar utama. Perintah yang sebelumnya berjalan tersembunyi diketik di terminal (membaca file dengan `cat`, melihat folder dengan `ls -la`); jika terminal sedang dipakai program lain, AI memakai terminal di tab baru. Penjelasan, rencana, pertanyaan, dan konfirmasi hanya ada di AI Sidebar (kotak konfirmasi tidak lagi menutupi terminal).
 

@@ -1,11 +1,14 @@
 // Server picker shown in every new tab / split, plus profile editor and password prompt.
-import { DeleteProfile, ListMACs, MoveProfile, PickKeyFile, SaveProfile } from '../wailsjs/go/main/App';
+import { DeleteProfile, FindDesktops, ListMACs, MoveProfile, PickKeyFile, SaveProfile } from '../wailsjs/go/main/App';
 import { main } from '../wailsjs/go/models';
 import { icons } from './icons';
 import { refreshState, store, type ProfileView } from './state';
 import { confirmDialog, errMsg, h, openModal, toast } from './ui';
 import { t } from './i18n';
 import { keyLabel, keyOf, matchKey } from './keys';
+
+/** rdesk.DefaultPort */
+const DESK_PORT = 47620;
 
 export class Picker {
   el: HTMLElement;
@@ -69,10 +72,11 @@ export class Picker {
       const act = (icon: string, title: string, fn: () => void) =>
         h('button', { class: 'icon-btn', title, html: icon, onclick: (e: MouseEvent) => { e.stopPropagation(); fn(); } });
       const row = h('div', { class: 'picker-row' + (i === this.sel ? ' sel' : '') },
-        h('span', { class: 'picker-icon', html: icons.server }),
+        h('span', { class: 'picker-icon', html: p.type === 'desktop' ? icons.monitor : icons.server }),
         h('div', { class: 'picker-text' },
           h('div', { class: 'picker-name' }, p.name),
-          h('div', { class: 'picker-sub' }, `${p.user}@${p.host}${p.port !== 22 ? ':' + p.port : ''}` +
+          h('div', { class: 'picker-sub' }, p.type === 'desktop' ? `Remote Desktop · ${p.host}${p.port !== DESK_PORT ? ':' + p.port : ''}` + (p.hasPassword ? '' : t('  · password ditanya'))
+            : `${p.user}@${p.host}${p.port !== 22 ? ':' + p.port : ''}` +
             (p.tmuxSession ? `  · tmux: ${p.tmuxSession}` : '') + (p.authType === 'key' ? `  · key: ${p.keyPath.split(/[\\/]/).pop()}` : p.hasPassword ? '' : t('  · password ditanya')))),
         h('div', { class: 'picker-actions' },
           act(icons.arrowUp, t('Pindah ke atas'), () => MoveProfile(p.id, -1).then(refreshState)),
@@ -114,6 +118,36 @@ export async function editProfile(p: ProfileView | null): Promise<ProfileView | 
   const port = h('input', { type: 'number', value: String(p?.port ?? 22), min: '1', max: '65535' });
   const user = h('input', { type: 'text', value: p?.user ?? '', spellcheck: 'false' });
 
+  // Kind of connection: SSH terminal or remote desktop.
+  let desk = p?.type === 'desktop';
+  const kindBtn = (v: boolean, label: string) =>
+    h('button', { type: 'button', class: 'seg-btn', onclick: () => {
+      if (desk === v) return;
+      if (Number(port.value) === (desk ? DESK_PORT : 22)) port.value = String(v ? DESK_PORT : 22);
+      desk = v;
+      syncAuth();
+      if (desk) void search();
+    } }, label);
+  const btnSsh = kindBtn(false, t('Terminal (SSH)')), btnDesk = kindBtn(true, 'Remote Desktop');
+  const found = h('div', { class: 'desk-found' });
+  let searching = false;
+  const search = async () => {
+    if (searching) return;
+    searching = true;
+    found.replaceChildren(h('span', { class: 'muted' }, t('Mencari komputer di jaringan…')));
+    const list = await FindDesktops().catch(() => []);
+    searching = false;
+    found.replaceChildren(
+      ...(list ?? []).map(d => h('button', { type: 'button', class: 'btn small', onclick: () => {
+        host.value = d.host; port.value = String(d.port);
+        if (!name.value.trim()) name.value = d.name;
+        pass.focus();
+      } }, `${d.name} · ${d.host} (${{ windows: 'Windows', darwin: 'macOS', linux: 'Linux' }[d.os] ?? d.os})`)),
+      list?.length ? '' : h('span', { class: 'muted' }, t('Tidak ada yang ditemukan. Aktifkan Remote Desktop di komputer tujuan (ikon monitor di atas), atau isi alamat IP-nya. ')),
+      h('button', { type: 'button', class: 'link', onclick: () => search() }, t('Cari lagi')));
+  };
+  const deskRow = h('div', { class: 'desk-found-row' }, t('Komputer di jaringan ini'), found);
+
   // Login method: password or SSH key.
   const origAuth = p?.authType === 'key' ? 'key' : 'password';
   let auth: 'password' | 'key' = origAuth;
@@ -129,23 +163,29 @@ export async function editProfile(p: ProfileView | null): Promise<ProfileView | 
     h('small', {}, t('Format OpenSSH/PEM (id_rsa, id_ed25519, …). File .ppk perlu di-export ke OpenSSH dulu lewat PuTTYgen.')));
   const passLabel = h('span', {});
   const pass = h('input', { type: 'password' });
-  const save = h('input', { type: 'checkbox', checked: p ? p.hasPassword : true });
+  const save = h('input', { type: 'checkbox', checked: store.os === 'windows' && (p ? p.hasPassword : true) });
   const saveLabel = h('span', {});
+  const saveRow = h('label', { class: 'check' }, save, saveLabel);
   const syncAuth = () => {
     btnPw.classList.toggle('on', auth === 'password');
     btnKey.classList.toggle('on', auth === 'key');
+    btnSsh.classList.toggle('on', !desk);
+    btnDesk.classList.toggle('on', desk);
+    if (desk) auth = 'password';
+    deskRow.classList.toggle('hidden', !desk);
+    for (const el of sshOnly) el.classList.toggle('hidden', desk);
     keyRow.classList.toggle('hidden', auth !== 'key');
+    saveRow.classList.toggle('hidden', store.os !== 'windows'); // needs Windows DPAPI
     const stored = p?.hasPassword && auth === origAuth;
     if (auth === 'key') {
       passLabel.textContent = t('Passphrase key (kosongkan jika key tidak dipassword)');
       saveLabel.textContent = t('Simpan passphrase (terenkripsi untuk user Windows ini)');
     } else {
-      passLabel.textContent = 'Password';
+      passLabel.textContent = desk ? t('Password akses (diatur di komputer tujuan)') : 'Password';
       saveLabel.textContent = t('Simpan password (terenkripsi untuk user Windows ini)');
     }
     pass.placeholder = stored ? t('(tersimpan — kosongkan agar tidak berubah)') : '';
   };
-  syncAuth();
 
   const tmux = h('input', { type: 'text', value: p?.tmuxSession ?? '', placeholder: t('kosong = shell biasa'), spellcheck: 'false' });
   // MAC is optional: the first choice leaves it to the negotiation with the server.
@@ -156,16 +196,24 @@ export async function editProfile(p: ProfileView | null): Promise<ProfileView | 
     ...macs.map(m => h('option', { value: m }, m)));
   mac.value = p?.mac ?? '';
   const err = h('div', { class: 'form-error' });
-  const body = h('div', { class: 'form' },
-    f(t('Nama'), name),
-    h('div', { class: 'form-row' }, f('Host', host), f('Port', port)),
+  const sshOnly = [
     f('User', user),
     h('label', {}, t('Metode login'), h('div', { class: 'seg' }, btnPw, btnKey)),
-    keyRow,
-    f(passLabel, pass),
-    h('label', { class: 'check' }, save, saveLabel),
     f(t('MAC SSH (opsional)'), mac, t('Jika dipilih, koneksi hanya memakai MAC ini (dengan cipher AES-CTR). Server juga harus mendukungnya.')),
     f(t('Sesi tmux otomatis (opsional)'), tmux, t('Jika diisi, saat konek langsung masuk/membuat sesi tmux dengan nama ini.')),
+  ];
+  syncAuth();
+  if (desk && !isEdit) void search();
+  const body = h('div', { class: 'form' },
+    h('label', {}, t('Jenis koneksi'), h('div', { class: 'seg' }, btnSsh, btnDesk)),
+    deskRow,
+    f(t('Nama'), name),
+    h('div', { class: 'form-row' }, f('Host', host), f('Port', port)),
+    sshOnly[0], sshOnly[1],
+    keyRow,
+    f(passLabel, pass),
+    saveRow,
+    sshOnly[2], sshOnly[3],
     err);
   let result: ProfileView | null = null;
   const r = await openModal(isEdit ? t('Edit server') : t('Server baru'), body,
@@ -175,8 +223,8 @@ export async function editProfile(p: ProfileView | null): Promise<ProfileView | 
       try {
         const keep = isEdit && p!.hasPassword && auth === origAuth && save.checked && pass.value === '';
         result = await SaveProfile(main.ProfileInput.createFrom({
-          id: isEdit ? p!.id : '', name: name.value, host: host.value, port: Number(port.value) || 22,
-          user: user.value, password: pass.value, savePassword: save.checked, keepPassword: keep,
+          id: isEdit ? p!.id : '', type: desk ? 'desktop' : '', name: name.value, host: host.value, port: Number(port.value) || 0,
+          user: desk ? '' : user.value, password: pass.value, savePassword: save.checked, keepPassword: keep,
           authType: auth, keyPath: keyPath.value, tmuxSession: tmux.value, mac: mac.value,
         })) as unknown as ProfileView;
         return true;
@@ -196,8 +244,8 @@ export async function askPassword(p: ProfileView, error = ''): Promise<{ passwor
   const save = h('input', { type: 'checkbox' });
   const body = h('div', { class: 'form' },
     error ? h('div', { class: 'form-error' }, error) : null,
-    h('label', {}, isKey ? t('Passphrase untuk key {0}', p.keyPath.split(/[\/]/).pop() ?? '') : t('Password untuk {0}', `${p.user}@${p.host}`), pass),
-    h('label', { class: 'check' }, save, isKey ? t('Simpan passphrase (terenkripsi)') : t('Simpan password (terenkripsi)')));
+    h('label', {}, isKey ? t('Passphrase untuk key {0}', p.keyPath.split(/[\/]/).pop() ?? '') : p.type === 'desktop' ? t('Password akses untuk {0}', p.name) : t('Password untuk {0}', `${p.user}@${p.host}`), pass),
+    h('label', { class: 'check' + (store.os === 'windows' ? '' : ' hidden') }, save, isKey ? t('Simpan passphrase (terenkripsi)') : t('Simpan password (terenkripsi)')));
   const r = await openModal('Login', body,
     [{ label: t('Batal'), value: 'cancel' }, { label: t('Konek'), value: 'ok', primary: true }]);
   if (r !== 'ok') return null;
