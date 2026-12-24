@@ -315,7 +315,7 @@ func runHelper() {
 		if err == nil {
 			var h *rdesk.Host
 			h, err = rdesk.StartHost(rdesk.Config{Name: name, Port: c.Port, KeyPath: svcKey(), PasswordHash: []byte(c.Hash),
-				Clipboard: rdesk.NewClipboard(), Platform: rdesk.NewServicePlatform(), Files: userFiles})
+				Clipboard: &svcClipboard{Clipboard: rdesk.NewClipboard()}, Platform: rdesk.NewServicePlatform(), Files: userFiles})
 			st.mu.Lock()
 			st.h, st.port, st.err = h, c.Port, ""
 			if err != nil {
@@ -332,6 +332,38 @@ func runHelper() {
 		}
 		time.Sleep(2 * time.Second) // e.g. the port is still in use
 	}
+}
+
+// svcClipboard leaves the clipboard alone while the sign-in screen or an
+// administrator prompt is in front; what arrives then waits. Problems are
+// logged, never the text.
+type svcClipboard struct {
+	rdesk.Clipboard
+	mu   sync.Mutex
+	last string
+}
+
+var errLocked = errors.New("locked")
+
+func (c *svcClipboard) Get() (string, error) {
+	if rdesk.InputDesktop() != "Default" {
+		return "", errLocked
+	}
+	return c.Clipboard.Get() // an error is normal: pictures and files are not text
+}
+
+func (c *svcClipboard) Set(s string) error {
+	if rdesk.InputDesktop() != "Default" {
+		return errLocked
+	}
+	err := c.Clipboard.Set(s)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if m := fmt.Sprint(err); m != c.last {
+		c.last = m
+		svcLog("clipboard: %v", err)
+	}
+	return err
 }
 
 // userFiles serves files as the signed-in user. SYSTEM could read and change

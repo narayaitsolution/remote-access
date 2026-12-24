@@ -732,3 +732,58 @@ func TestNoticeClearedAfterReconnect(t *testing.T) {
 		return v.n > 0 && sent && len(n) == 0
 	})
 }
+
+// lockedClip refuses everything while the screen is locked.
+type lockedClip struct {
+	fakeClip
+	locked atomic.Bool
+}
+
+func (c *lockedClip) Get() (string, error) {
+	if c.locked.Load() {
+		return "", errors.New("locked")
+	}
+	return c.fakeClip.Get()
+}
+
+func (c *lockedClip) Set(s string) error {
+	if c.locked.Load() {
+		return errors.New("locked")
+	}
+	return c.fakeClip.Set(s)
+}
+
+// Text copied before signing in must be there afterwards.
+func TestClipboardWaitsForUnlock(t *testing.T) {
+	host := &lockedClip{}
+	host.locked.Store(true)
+	h := startTestHost(t, newFakeScreen(200, 100), host)
+	v := connectViewer(t, h, 0)
+	v.conn.Write(MsgClipboard, []byte("disalin saat terkunci"))
+	time.Sleep(500 * time.Millisecond)
+	host.locked.Store(false)
+	eventually(t, "text after unlocking", func() bool { s, _ := host.Get(); return s == "disalin saat terkunci" })
+	time.Sleep(700 * time.Millisecond)
+	if got := v.msg(MsgClipboard); got != "" {
+		t.Errorf("sent back: %q", got)
+	}
+	host.Set("dari host")
+	eventually(t, "copy on the host", func() bool { return v.msg(MsgClipboard) == "dari host" })
+}
+
+// After a reconnect the other side may have lost the text.
+func TestClipboardSentAgainAfterReconnect(t *testing.T) {
+	cb := &fakeClip{}
+	cb.Set("teks")
+	c := NewClipSync(cb, false)
+	if s, ok := c.Poll(); !ok || s != "teks" {
+		t.Fatal("not sent")
+	}
+	if _, ok := c.Poll(); ok {
+		t.Fatal("sent twice")
+	}
+	c.Reset()
+	if s, ok := c.Poll(); !ok || s != "teks" {
+		t.Fatal("not sent again")
+	}
+}

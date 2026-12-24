@@ -112,6 +112,7 @@ func (s *Session) connectDesktop() error {
 	s.mu.Unlock()
 	s.desk.mu.Lock()
 	s.desk.conn = rdesk.NewConn(ch)
+	s.desk.clip.Reset()
 	s.desk.mu.Unlock()
 	go s.keepalive(client, stop)
 	return nil
