@@ -40,6 +40,8 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force shots | Out-Null
+          # Windows Server asks for Ctrl+Alt+Del first; Windows 10/11 does not.
+          Set-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System DisableCAD 1 -Type DWord
           $env:RDESK_SERVICE_TEST = '1'
           $env:RDESK_SHOTS = "$pwd\shots"
           go test . -run 'TestLoginScreenService' -v
