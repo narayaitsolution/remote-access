@@ -114,6 +114,7 @@ export class DesktopView {
     const text = () => new TextDecoder().decode(m.subarray(1));
     switch (m[0]) {
       case FRAME:
+        this.setNotice(''); // there is a picture again, also after a reconnect
         // Frames are drawn strictly in order; the answer tells the host how fast that went.
         this.queue = this.queue.then(() => this.draw(m)).catch(() => { /* broken picture: skip */ })
           .then(() => { if (!this.closed) this.send(ACK, m.subarray(1, 5)); });
@@ -189,6 +190,7 @@ export class DesktopView {
   }
 
   setNotice(msg: string) {
+    if (this.noticeEl.textContent === msg) return;
     this.noticeEl.textContent = msg;
     this.noticeEl.classList.toggle('hidden', !msg);
   }

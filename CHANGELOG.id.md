@@ -3,6 +3,9 @@
 Fitur baru menaikkan angka utama (mis. 10.0 → 11.0); perbaikan dan perubahan kecil menaikkan angka di belakang titik (mis. 8.1 → 8.2).
 Bagian setiap versi di file ini ditampilkan di jendela Informasi aplikasi dan di jendela update.
 
+## 15.3
+- **Perbaikan Remote Desktop**: pesan "Layar komputer ini sedang tidak bisa ditampilkan" kini hilang setelah layar komputer tujuan tampil kembali. Sebelumnya pesan itu bisa tertinggal setelah koneksi tersambung ulang, misalnya sesudah login.
+
 ## 15.2
 - **Resolusi mengikuti layar Anda**: saat me-remote, resolusi komputer tujuan disamakan dengan resolusi monitor yang Anda pakai. Jika tidak didukung, resolusi komputer tujuan sendiri yang dipakai. Resolusi semula kembali sekitar 10 detik setelah Anda memutus koneksi. Berlaku untuk tujuan Windows dan Linux (X11); komputer tujuan harus sudah memakai 15.2.
 - **Kualitas gambar mulai dari sedang**: seimbang antara kecepatan dan kejernihan, naik selama koneksi baik dan turun saat koneksi melambat. Kualitas terendah kini tetap memakai resolusi penuh, sehingga teks tetap terbaca.

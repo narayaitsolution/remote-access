@@ -251,7 +251,8 @@ func (s *session) stream() {
 		}
 	}
 	defer closeGrab()
-	notice, cursor := "", ""
+	// Not known at first: after a reconnect the viewer may still show an old one.
+	notice, cursor := "?", ""
 	setNotice := func(t string) {
 		if t != notice {
 			notice = t

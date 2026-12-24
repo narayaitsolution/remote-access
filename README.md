@@ -143,6 +143,7 @@ The full Indonesian changelog is in [`CHANGELOG.id.md`](CHANGELOG.id.md) and in 
 
 | Version | Type | Changes |
 |---|---|---|
+| **15.3** | Fix | Remote desktop: the message that the screen cannot be shown no longer stays after a reconnect, for example after signing in. |
 | **15.2** | Fix | Remote desktop uses **the resolution of your monitor** on the other computer while connected (its own when not supported), and picture quality starts at **medium** instead of low, with text readable at the lowest quality. |
 | **15.1** | Fix | Remote desktop can include the **Windows sign-in screen**, lock screen and administrator prompts, also after a restart (optional service, off by default). Fixes updates on Linux and macOS, where 15.0 offered the Windows file: download 15.1 there by hand. |
 | **15.0** | Feature | **Remote desktop** between computers on the local network that run Remote Terminal: automatic quality that puts response time first, shared text clipboard, the other computer's files in the sidebar, network search, monitor choice. Allow access with the monitor icon at the top. Experimental builds for Linux and macOS. |

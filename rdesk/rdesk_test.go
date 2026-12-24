@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	"image/draw"
@@ -707,4 +708,27 @@ func TestResolutionFollowsViewer(t *testing.T) {
 	if ds, _ := scr.Displays(); ds[0].W != 1024 {
 		t.Error("not restored when hosting stopped")
 	}
+}
+
+// A viewer that reconnects may still show the notice of its previous session.
+func TestNoticeClearedAfterReconnect(t *testing.T) {
+	t.Parallel()
+	scr := newFakeScreen(200, 100)
+	scr.setErr(errors.New(NoticeBlocked))
+	h := startTestHost(t, scr, nil)
+	v := connectViewer(t, h, 0)
+	eventually(t, "notice", func() bool { return v.msg(MsgNotice) == NoticeBlocked })
+	h.mu.Lock()
+	for c := range h.conns {
+		c.Close()
+	}
+	h.mu.Unlock()
+	scr.setErr(nil)
+	v = connectViewer(t, h, 0)
+	eventually(t, "picture and an empty notice", func() bool {
+		v.mu.Lock()
+		defer v.mu.Unlock()
+		n, sent := v.msgs[MsgNotice]
+		return v.n > 0 && sent && len(n) == 0
+	})
 }
