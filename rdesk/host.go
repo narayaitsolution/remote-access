@@ -48,6 +48,7 @@ type Host struct {
 	disco  net.PacketConn
 	guard  guard
 	slots  chan struct{} // connections that have not logged in yet
+	res    *resolution
 
 	mu      sync.Mutex
 	closed  bool
@@ -83,7 +84,7 @@ func StartHost(cfg Config) (*Host, error) {
 	if err != nil {
 		return nil, err
 	}
-	h := &Host{cfg: cfg, signer: signer, ln: ln, slots: make(chan struct{}, 16),
+	h := &Host{cfg: cfg, signer: signer, ln: ln, slots: make(chan struct{}, 16), res: newResolution(cfg.Platform),
 		conns: map[*ssh.ServerConn]bool{}, viewers: map[string]*viewer{}}
 	go h.serve()
 	h.answerDiscovery() // optional: a busy UDP port only hides this computer
@@ -186,6 +187,7 @@ func (h *Host) Close() error {
 	for _, c := range conns {
 		c.Close()
 	}
+	h.res.close()
 	return nil
 }
 
@@ -266,7 +268,7 @@ func (h *Host) handle(nc net.Conn) {
 
 func (h *Host) desktop(conn *ssh.ServerConn, ch ssh.Channel) {
 	defer ch.Close()
-	s := newSession(h.cfg.Name, h.cfg.Platform, NewConn(ch), h.cfg.Clipboard)
+	s := newSession(h.cfg.Name, h.cfg.Platform, NewConn(ch), h.cfg.Clipboard, h.res)
 	h.mu.Lock()
 	if h.closed {
 		h.mu.Unlock()
@@ -279,6 +281,7 @@ func (h *Host) desktop(conn *ssh.ServerConn, ch ssh.Channel) {
 	h.changed()
 	go func() { <-s.done; ch.Close() }() // unblocks run when the stream gave up
 	s.run()
+	h.res.leave(s)
 	h.mu.Lock()
 	delete(h.viewers, id)
 	h.mu.Unlock()

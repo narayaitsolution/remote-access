@@ -318,6 +318,25 @@ func TestLoginScreenService(t *testing.T) {
 	time.Sleep(2 * time.Second)
 	t.Log("colours on the desktop:", v.save(t, "1-desktop"))
 
+	// The resolution of the viewer's screen, where this computer has such a mode.
+	size := func() image.Point { v.mu.Lock(); defer v.mu.Unlock(); return v.img.Rect.Max }
+	before, changed := size(), false
+	for _, r := range []image.Point{{X: 1280, Y: 720}, {X: 1280, Y: 1024}, {X: 1152, Y: 864}, {X: 800, Y: 600}} {
+		if r == before {
+			continue
+		}
+		v.conn.Write(rdesk.MsgScreen, []byte{byte(r.X >> 8), byte(r.X), byte(r.Y >> 8), byte(r.Y)})
+		time.Sleep(3 * time.Second)
+		t.Logf("resolution %v: asked %v, got %v", before, r, size())
+		if size() == r {
+			changed = true
+			break
+		}
+	}
+	if !changed {
+		t.Error("no resolution could be set")
+	}
+
 	// Lock the screen from inside the session, as Win+L does.
 	lockScreen(t)
 	slow(t, "lock screen in front", func() bool { i, _ := s.Info(); return i.Desktop == "Winlogon" })
@@ -360,6 +379,15 @@ func TestLoginScreenService(t *testing.T) {
 		t.Error("still showing a notice")
 	}
 	v.mu.Unlock()
+
+	// The resolution goes back after the viewer left.
+	v.ssh.Close()
+	time.Sleep(12 * time.Second)
+	v = viewService(t, port, pw)
+	slow(t, "picture again", func() bool { v.mu.Lock(); defer v.mu.Unlock(); return v.img != nil })
+	if size() != before {
+		t.Errorf("resolution is %v afterwards, was %v", size(), before)
+	}
 
 	// Installing over a running service, with another port.
 	setup.Port = freePort(t)

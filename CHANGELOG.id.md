@@ -3,6 +3,10 @@
 Fitur baru menaikkan angka utama (mis. 10.0 → 11.0); perbaikan dan perubahan kecil menaikkan angka di belakang titik (mis. 8.1 → 8.2).
 Bagian setiap versi di file ini ditampilkan di jendela Informasi aplikasi dan di jendela update.
 
+## 15.2
+- **Resolusi mengikuti layar Anda**: saat me-remote, resolusi komputer tujuan disamakan dengan resolusi monitor yang Anda pakai. Jika tidak didukung, resolusi komputer tujuan sendiri yang dipakai. Resolusi semula kembali sekitar 10 detik setelah Anda memutus koneksi. Berlaku untuk tujuan Windows dan Linux (X11); komputer tujuan harus sudah memakai 15.2.
+- **Kualitas gambar mulai dari sedang**: seimbang antara kecepatan dan kejernihan, naik selama koneksi baik dan turun saat koneksi melambat. Kualitas terendah kini tetap memakai resolusi penuh, sehingga teks tetap terbaca.
+
 ## 15.1
 - **Remote di layar login (Windows)**: opsi baru *Izinkan juga di layar login* di jendela Remote Desktop (ikon monitor) pada komputer tujuan. Layar login, layar kunci, dan permintaan izin administrator (UAC) bisa dilihat dan dikendalikan, juga setelah komputer di-restart dan saat aplikasinya ditutup. Bawaannya mati; saat diaktifkan, Windows meminta izin administrator untuk memasang service.
 - **File tetap milik pengguna**: sidebar membuka file sebagai pengguna yang sedang login di komputer tujuan. Sebelum ada yang login, file belum bisa dibuka.

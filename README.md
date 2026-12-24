@@ -26,8 +26,9 @@ Computers on the same network (or VPN) that run Remote Terminal can control each
 2. **On your computer**: *New server* → *Remote Desktop*. Computers on the network are found automatically; otherwise enter the IP address.
 3. On the first connection, compare the fingerprint with the one shown on the other computer.
 
-- **Speed first**: only the parts of the screen that changed are sent. The quality starts low, rises step by step while the connection keeps up, ends pixel-exact when the picture stands still, and drops at once when the connection slows down.
-- **Fits your pane**, follows resolution changes on the other side, and lets you pick a monitor.
+- **Speed first**: only the parts of the screen that changed are sent. The quality starts at medium, rises step by step while the connection keeps up, ends pixel-exact when the picture stands still, and drops at once when the connection slows down. Text stays readable at the lowest quality.
+- **Your resolution**: the other computer (Windows, or Linux with X11) switches to the resolution of your monitor while you are connected, and back about 10 seconds after you leave. When it has no such mode, it keeps its own.
+- **Fits your pane** and lets you pick a monitor.
 - **Shared clipboard** for text: `Ctrl+C` on one side, `Ctrl+V` on the other. Between a Mac and other systems, Ctrl and Cmd change places.
 - **Files**: the sidebar shows the other computer's files, with the same upload, download and editing as for SSH servers.
 - **Security**: encrypted (SSH), only local-network and VPN addresses are accepted, wrong passwords are limited, and the password is stored as a bcrypt hash. The controlled computer sees who is connected and can disconnect them.
@@ -142,6 +143,7 @@ The full Indonesian changelog is in [`CHANGELOG.id.md`](CHANGELOG.id.md) and in 
 
 | Version | Type | Changes |
 |---|---|---|
+| **15.2** | Fix | Remote desktop uses **the resolution of your monitor** on the other computer while connected (its own when not supported), and picture quality starts at **medium** instead of low, with text readable at the lowest quality. |
 | **15.1** | Fix | Remote desktop can include the **Windows sign-in screen**, lock screen and administrator prompts, also after a restart (optional service, off by default). Fixes updates on Linux and macOS, where 15.0 offered the Windows file: download 15.1 there by hand. |
 | **15.0** | Feature | **Remote desktop** between computers on the local network that run Remote Terminal: automatic quality that puts response time first, shared text clipboard, the other computer's files in the sidebar, network search, monitor choice. Allow access with the monitor icon at the top. Experimental builds for Linux and macOS. |
 | **14.1** | Fix | **Agent mode** shows every action on the main screen (former hidden commands are typed in a terminal, `cat` / `ls -la` for reading files and folders); reasoning, questions and confirmations stay in the AI Sidebar. |

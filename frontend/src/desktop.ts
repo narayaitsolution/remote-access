@@ -8,7 +8,7 @@ import { t } from './i18n';
 import { contextMenu, h } from './ui';
 
 const HELLO = 1, FRAME = 2, CURSOR = 3, NOTICE = 5;
-const ACK = 16, INPUT = 17, DISPLAY = 18, PAUSE = 19;
+const ACK = 16, INPUT = 17, DISPLAY = 18, PAUSE = 19, SCREEN = 20;
 const LOSSLESS = 6;
 
 interface Display { x: number; y: number; w: number; h: number }
@@ -118,7 +118,7 @@ export class DesktopView {
         this.queue = this.queue.then(() => this.draw(m)).catch(() => { /* broken picture: skip */ })
           .then(() => { if (!this.closed) this.send(ACK, m.subarray(1, 5)); });
         break;
-      case HELLO: this.hello = JSON.parse(text()); this.paintMonitors(); break;
+      case HELLO: this.hello = JSON.parse(text()); this.paintMonitors(); this.sendScreen(); break;
       case CURSOR: this.canvas.style.cursor = text() || 'default'; break;
       case NOTICE: this.setNotice(noticeText(text())); break;
     }
@@ -152,8 +152,21 @@ export class DesktopView {
     this.paintQuality(level, ms);
   }
 
+  /** Asks the host for the resolution of this screen, so the picture is not
+   *  scaled in full screen. The host keeps its own when it has no such mode. */
+  private sendScreen() {
+    const k = window.devicePixelRatio || 1;
+    const w = Math.round(screen.width * k), hgt = Math.round(screen.height * k);
+    this.lastScreen = w + 'x' + hgt;
+    this.send(SCREEN, [w >> 8, w & 255, hgt >> 8, hgt & 255]);
+  }
+  private lastScreen = '';
+
   /** Scales the picture to the pane, keeping the proportions of the host's screen. */
   fit() {
+    // The window may have moved to another monitor.
+    const k = window.devicePixelRatio || 1;
+    if (this.hello && this.lastScreen !== Math.round(screen.width * k) + 'x' + Math.round(screen.height * k)) this.sendScreen();
     const { width, height } = this.canvas;
     const bw = this.stage.clientWidth, bh = this.stage.clientHeight;
     if (width < 2 || !bw || !bh) return;

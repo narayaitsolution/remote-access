@@ -12,13 +12,12 @@ import (
 
 const tileSize = 64
 
-// Picture quality steps, from "fast on a bad link" to "sharp".
-var levels = []struct{ quality, scale int }{
-	{35, 2}, {40, 1}, {55, 1}, {70, 1}, {82, 1}, {92, 1},
-}
+// Picture quality steps (JPEG), always at full resolution: even the lowest one
+// keeps text readable.
+var levels = []int{40, 50, 60, 72, 84, 93}
 
 const (
-	startLevel = 1
+	startLevel = 3 // medium: a balance of speed and quality
 	maxLevel   = 5
 	lossless   = maxLevel + 1 // PNG, only for parts of the screen that stand still
 	unsent     = -1
@@ -151,37 +150,14 @@ func (t *tiler) encode(tiles []int, level int) ([]byte, error) {
 var pngEnc = png.Encoder{CompressionLevel: png.BestSpeed}
 
 func (t *tiler) encodeRect(r image.Rectangle, level int) ([]byte, error) {
-	scale := 1
-	if level < lossless {
-		scale = levels[level].scale
-	}
-	w, h := (r.Dx()+scale-1)/scale, (r.Dy()+scale-1)/scale
+	w, h := r.Dx(), r.Dy()
 	img := image.NewRGBA(image.Rect(0, 0, w, h))
 	for y := 0; y < h; y++ {
-		src := t.pix[((r.Min.Y+y*scale)*t.w+r.Min.X)*4:]
+		src := t.pix[((r.Min.Y+y)*t.w+r.Min.X)*4:]
 		dst := img.Pix[y*img.Stride : y*img.Stride+w*4]
-		if scale == 1 {
-			src = src[:len(dst)]
-			for i := 0; i+3 < len(dst); i += 4 {
-				dst[i], dst[i+1], dst[i+2], dst[i+3] = src[i+2], src[i+1], src[i], 255
-			}
-			continue
-		}
-		// Half size: average 2x2 pixels, repeating the last row/column.
-		down := 0
-		if r.Min.Y+y*scale+1 < r.Max.Y {
-			down = t.w * 4
-		}
-		for x := 0; x < w; x++ {
-			a, right := x*8, 0
-			if r.Min.X+x*2+1 < r.Max.X {
-				right = 4
-			}
-			for c := 0; c < 3; c++ {
-				sum := int(src[a+c]) + int(src[a+right+c]) + int(src[a+down+c]) + int(src[a+down+right+c])
-				dst[x*4+2-c] = byte(sum / 4)
-			}
-			dst[x*4+3] = 255
+		src = src[:len(dst)]
+		for i := 0; i+3 < len(dst); i += 4 {
+			dst[i], dst[i+1], dst[i+2], dst[i+3] = src[i+2], src[i+1], src[i], 255
 		}
 	}
 	var buf bytes.Buffer
@@ -189,7 +165,7 @@ func (t *tiler) encodeRect(r image.Rectangle, level int) ([]byte, error) {
 		err := pngEnc.Encode(&buf, img)
 		return buf.Bytes(), err
 	}
-	err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: levels[level].quality})
+	err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: levels[level]})
 	return buf.Bytes(), err
 }
 

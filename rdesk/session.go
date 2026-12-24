@@ -50,14 +50,17 @@ type session struct {
 	displays []Display
 	current  int
 	paused   bool
+	res      *resolution
+	want     uint32 // size of the viewer's screen, width<<16 | height
+	resize   bool   // not applied yet
 	flight   map[uint32]sentFrame
 	seq      uint32
 	rate     *rate
 	tiles    *tiler
 }
 
-func newSession(name string, p Platform, conn *Conn, cb Clipboard) *session {
-	return &session{name: name, p: p, conn: conn, clip: NewClipSync(cb, true),
+func newSession(name string, p Platform, conn *Conn, cb Clipboard, res *resolution) *session {
+	return &session{name: name, p: p, res: res, conn: conn, clip: NewClipSync(cb, true),
 		events: make(chan event, 64), wake: make(chan struct{}, 1), done: make(chan struct{}),
 		keys: map[string]bool{}, buttons: map[int]bool{}, flight: map[uint32]sentFrame{}, rate: newRate(time.Now())}
 }
@@ -92,7 +95,7 @@ func (s *session) handle(msg []byte) {
 		}
 	case MsgClipboard:
 		s.clip.Apply(string(body))
-	case MsgAck:
+	case MsgAck, MsgScreen:
 		if len(body) == 4 {
 			s.event(event{typ, binary.BigEndian.Uint32(body)})
 		}
@@ -215,8 +218,14 @@ func (s *session) waitEvents(wait time.Duration) (woken, ok, reopen bool) {
 				return woken, true, reopen
 			case MsgDisplay: // start over with this display
 				s.current, s.displays = int(e.n), nil
+				s.resize = s.want != 0
 				clear(s.flight)
 				return woken, true, true
+			case MsgScreen:
+				if e.n != s.want {
+					s.want, s.resize = e.n, true
+					return woken, true, true
+				}
 			}
 		case <-s.wake:
 			return true, true, reopen
@@ -284,6 +293,12 @@ func (s *session) stream() {
 		// 2. Capture. Errors pass by themselves (UAC prompt, lock screen, mode change).
 		if grab == nil {
 			err := s.loadDisplays()
+			if err == nil && s.resize {
+				s.resize = false
+				if s.res.request(s, s.displays[s.current], int(s.want>>16), int(s.want&0xffff)) {
+					continue // look at the displays again
+				}
+			}
 			if err == nil {
 				grab, err = s.p.Open(s.current)
 			}
