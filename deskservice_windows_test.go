@@ -182,6 +182,7 @@ type testViewer struct {
 	img     *image.RGBA
 	frames  int
 	notices []string
+	clip    string
 	conn    *rdesk.Conn
 	ssh     *ssh.Client
 }
@@ -205,6 +206,8 @@ func viewService(t *testing.T, port int, pw string) *testViewer {
 			}
 			v.mu.Lock()
 			switch m[0] {
+			case rdesk.MsgClipboard:
+				v.clip = string(m[1:])
 			case rdesk.MsgNotice:
 				v.notices = append(v.notices, string(m[1:]))
 			case rdesk.MsgFrame:
@@ -317,6 +320,15 @@ func TestLoginScreenService(t *testing.T) {
 	slow(t, "desktop picture", func() bool { v.mu.Lock(); defer v.mu.Unlock(); return v.frames > 0 })
 	time.Sleep(2 * time.Second)
 	t.Log("colours on the desktop:", v.save(t, "1-desktop"))
+
+	// Text between the service (SYSTEM) and a program of the signed-in user.
+	user := rdesk.NewClipboard()
+	v.conn.Write(rdesk.MsgClipboard, []byte("dari penampil\nbaris dua"))
+	slow(t, "clipboard to the user", func() bool { s, _ := user.Get(); return s == "dari penampil\r\nbaris dua" })
+	if err := user.Set("dari pengguna é"); err != nil {
+		t.Fatal(err)
+	}
+	slow(t, "clipboard to the viewer", func() bool { v.mu.Lock(); defer v.mu.Unlock(); return v.clip == "dari pengguna é" })
 
 	// The resolution of the viewer's screen, where this computer has such a mode.
 	size := func() image.Point { v.mu.Lock(); defer v.mu.Unlock(); return v.img.Rect.Max }

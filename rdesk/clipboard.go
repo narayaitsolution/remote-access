@@ -20,11 +20,12 @@ type Clipboard interface {
 // ClipSync finds out when the local clipboard changed, without sending back
 // what just came from the other side.
 type ClipSync struct {
-	cb   Clipboard
-	mu   sync.Mutex
-	last string
-	seq  uint32
-	errs int
+	cb      Clipboard
+	mu      sync.Mutex
+	last    string
+	pending string // from the other side; could not be put on the clipboard yet
+	seq     uint32
+	errs    int
 }
 
 // NewClipSync starts with the current text as already known when known is set.
@@ -40,6 +41,14 @@ func crlf(s string) string { return strings.ReplaceAll(lf(s), "\n", "\r\n") }
 
 func lf(s string) string { return strings.ReplaceAll(s, "\r\n", "\n") }
 
+// Reset is for a new connection: the present text is sent again, as the other
+// side may have lost it (it was restarted, or someone signed in there).
+func (c *ClipSync) Reset() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.last, c.pending, c.seq, c.errs = "", "", 0, 0
+}
+
 // Poll returns the text when it was changed on this computer.
 func (c *ClipSync) Poll() (string, bool) {
 	if c.cb == nil {
@@ -47,6 +56,10 @@ func (c *ClipSync) Poll() (string, bool) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.pending != "" {
+		c.setLocked(c.pending)
+		return "", false
+	}
 	seq := c.cb.Seq()
 	if seq != 0 && seq == c.seq {
 		return "", false
@@ -76,10 +89,18 @@ func (c *ClipSync) Apply(s string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if s == c.last {
+		c.pending = ""
 		return
 	}
+	c.setLocked(s)
+}
+
+// setLocked keeps the text for the next Poll when the clipboard is not
+// available, e.g. while the screen is locked.
+func (c *ClipSync) setLocked(s string) {
+	c.pending = s
 	if c.cb.Set(s) == nil {
-		c.last = s
+		c.last, c.pending, c.errs = s, "", 0
 		c.seq = c.cb.Seq()
 	}
 }
