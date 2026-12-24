@@ -1,9 +1,14 @@
 package rdesk
 
 import (
+	"errors"
 	"strings"
 	"sync"
 )
+
+// ErrClipboardBusy: another program is using the clipboard, or the screen is
+// locked. Unlike other errors this one passes, so the text is read later.
+var ErrClipboardBusy = errors.New("clipboard busy")
 
 // MaxClipboard is the longest text that is shared.
 const MaxClipboard = 8 << 20
@@ -65,8 +70,11 @@ func (c *ClipSync) Poll() (string, bool) {
 		return "", false
 	}
 	s, err := c.cb.Get()
+	if errors.Is(err, ErrClipboardBusy) {
+		return "", false // again at the next Poll
+	}
 	if err != nil {
-		// Busy, or no text on it: try a few times, then wait for the next copy.
+		// Probably no text on it: try a few times, then wait for the next copy.
 		if c.errs++; c.errs >= 3 {
 			c.seq, c.errs = seq, 0
 		}

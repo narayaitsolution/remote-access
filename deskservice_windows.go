@@ -344,28 +344,43 @@ type svcClipboard struct {
 	last string
 }
 
-var errLocked = errors.New("locked")
-
 func (c *svcClipboard) Get() (string, error) {
 	if rdesk.InputDesktop() != "Default" {
-		return "", errLocked
+		return "", rdesk.ErrClipboardBusy
 	}
-	return c.Clipboard.Get() // an error is normal: pictures and files are not text
+	s, err := c.Clipboard.Get()
+	if errors.Is(err, rdesk.ErrClipboardBusy) {
+		c.log("read: %v, used by %s", err, rdesk.ClipboardUser())
+	} else if err == nil {
+		c.log("read: ok")
+	}
+	return s, err // other errors are normal: pictures and files are not text
 }
 
 func (c *svcClipboard) Set(s string) error {
 	if rdesk.InputDesktop() != "Default" {
-		return errLocked
+		return rdesk.ErrClipboardBusy
 	}
 	err := c.Clipboard.Set(s)
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if m := fmt.Sprint(err); m != c.last {
-		c.last = m
-		svcLog("clipboard: %v", err)
+	if err != nil {
+		c.log("write: %v, used by %s", err, rdesk.ClipboardUser())
+	} else {
+		c.log("write: ok")
 	}
 	return err
 }
+
+func (c *svcClipboard) log(format string, args ...any) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if m := fmt.Sprintf(format, args...); m != c.last {
+		c.last = m
+		svcLog("clipboard %s", m)
+	}
+}
+
+// nativeClipboard is used by the app too: it can tell "busy" from "no text".
+func nativeClipboard() rdesk.Clipboard { return rdesk.NewClipboard() }
 
 // userFiles serves files as the signed-in user. SYSTEM could read and change
 // everything, and on the sign-in screen there is no user yet: no files then.

@@ -402,7 +402,11 @@ func (s *session) send(tiles []int, level int, at time.Time) error {
 	hd := binary.BigEndian.AppendUint32(nil, s.seq)
 	hd = binary.BigEndian.AppendUint16(hd, uint16(s.tiles.w))
 	hd = binary.BigEndian.AppendUint16(hd, uint16(s.tiles.h))
-	hd = append(hd, byte(level))
+	shown := level
+	if s.tiles.complete() {
+		shown = lossless
+	}
+	hd = append(hd, byte(shown))
 	hd = binary.BigEndian.AppendUint16(hd, uint16(min(s.rate.last.Milliseconds(), 65535)))
 	s.flight[s.seq] = sentFrame{at, len(body)}
 	s.rate.learn(level, len(tiles), len(body))

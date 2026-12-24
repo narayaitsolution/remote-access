@@ -3,6 +3,11 @@
 Fitur baru menaikkan angka utama (mis. 10.0 → 11.0); perbaikan dan perubahan kecil menaikkan angka di belakang titik (mis. 8.1 → 8.2).
 Bagian setiap versi di file ini ditampilkan di jendela Informasi aplikasi dan di jendela update.
 
+## 15.4
+- **Remote Desktop layar penuh 1:1**: saat terhubung, layar komputer tujuan memenuhi monitor Anda tanpa diperkecil, sehingga setajam aslinya. Tekan *F11* atau arahkan mouse ke tepi atas untuk keluar, misalnya untuk membuka sidebar file. Pilihan terakhir diingat untuk koneksi berikutnya.
+- **Teks lebih tajam**: bagian layar yang berisi teks, garis, dan warna polos langsung dikirim tanpa kompresi yang mengaburkan, tanpa menunggu kualitas naik. Foto dan video tetap mengikuti kecepatan koneksi.
+- **Perbaikan copy-paste**: teks yang disalin tidak lagi hilang jika clipboard sedang dipakai program lain. Setelah update, klik *Terapkan* di komputer tujuan yang memakai service layar login.
+
 ## 15.3
 - **Perbaikan copy-paste Remote Desktop**: teks yang disalin saat komputer tujuan masih terkunci atau di layar login tidak lagi hilang, tetapi dipasang di clipboard setelah layarnya terbuka. Teks juga dikirim ulang setelah koneksi tersambung kembali. Di komputer tujuan yang memakai service layar login, klik *Terapkan* setelah update.
 - **Perbaikan Remote Desktop**: pesan "Layar komputer ini sedang tidak bisa ditampilkan" kini hilang setelah layar komputer tujuan tampil kembali. Sebelumnya pesan itu bisa tertinggal setelah koneksi tersambung ulang, misalnya sesudah login.

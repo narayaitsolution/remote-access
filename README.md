@@ -26,9 +26,9 @@ Computers on the same network (or VPN) that run Remote Terminal can control each
 2. **On your computer**: *New server* → *Remote Desktop*. Computers on the network are found automatically; otherwise enter the IP address.
 3. On the first connection, compare the fingerprint with the one shown on the other computer.
 
-- **Speed first**: only the parts of the screen that changed are sent. The quality starts at medium, rises step by step while the connection keeps up, ends pixel-exact when the picture stands still, and drops at once when the connection slows down. Text stays readable at the lowest quality.
+- **Speed first**: only the parts of the screen that changed are sent. The quality starts at medium, rises step by step while the connection keeps up, ends pixel-exact when the picture stands still, and drops at once when the connection slows down. Text and plain areas are sent without loss from the start.
 - **Your resolution**: the other computer (Windows, or Linux with X11) switches to the resolution of your monitor while you are connected, and back about 10 seconds after you leave. When it has no such mode, it keeps its own.
-- **Fits your pane** and lets you pick a monitor.
+- **Full screen, pixel for pixel**: a connection starts in full screen without scaling. Press `F11` or move the mouse to the top edge to leave, for example to open the file sidebar; the last choice is remembered. Otherwise the picture is scaled to the pane. You can pick a monitor.
 - **Shared clipboard** for text: `Ctrl+C` on one side, `Ctrl+V` on the other. Between a Mac and other systems, Ctrl and Cmd change places.
 - **Files**: the sidebar shows the other computer's files, with the same upload, download and editing as for SSH servers.
 - **Security**: encrypted (SSH), only local-network and VPN addresses are accepted, wrong passwords are limited, and the password is stored as a bcrypt hash. The controlled computer sees who is connected and can disconnect them.
@@ -143,6 +143,7 @@ The full Indonesian changelog is in [`CHANGELOG.id.md`](CHANGELOG.id.md) and in 
 
 | Version | Type | Changes |
 |---|---|---|
+| **15.4** | Fix | Remote desktop: true **full screen** without scaling, started on connect (`F11` to leave); text and plain areas are sent without loss at once; a copy is no longer lost while another program uses the clipboard. |
 | **15.3** | Fix | Remote desktop: the message that the screen cannot be shown no longer stays after a reconnect, for example after signing in. Clipboard: text copied while the other computer is locked is no longer lost, and it is sent again after a reconnect. |
 | **15.2** | Fix | Remote desktop uses **the resolution of your monitor** on the other computer while connected (its own when not supported), and picture quality starts at **medium** instead of low, with text readable at the lowest quality. |
 | **15.1** | Fix | Remote desktop can include the **Windows sign-in screen**, lock screen and administrator prompts, also after a restart (optional service, off by default). Fixes updates on Linux and macOS, where 15.0 offered the Windows file: download 15.1 there by hand. |

@@ -123,13 +123,54 @@ func (t *tiler) rects(tiles []int) []image.Rectangle {
 	return out
 }
 
-// encode compresses the tiles and marks them as sent at that level. Result:
-// uint16 count, then per rectangle x, y, w, h (uint16), uint32 size, data.
+// flat reports whether a tile looks like text, lines and plain areas instead of
+// a photo or video. Those are both sharper and smaller without loss.
+func (t *tiler) flat(i int) bool {
+	x0, y0 := (i%t.cols)*tileSize, (i/t.cols)*tileSize
+	x1, y1 := min(x0+tileSize, t.w), min(y0+tileSize, t.h)
+	same, all := 0, 0
+	for y := y0; y < y1; y += 2 {
+		row := t.pix[(y*t.w+x0)*4 : (y*t.w+x1)*4]
+		for p := 4; p+3 < len(row); p += 4 {
+			if row[p] == row[p-4] && row[p+1] == row[p-3] && row[p+2] == row[p-2] {
+				same++
+			}
+			all++
+		}
+	}
+	return same*10 >= all*6
+}
+
+// flatLimit is the most a flat tile may take without loss, in bytes.
+const flatLimit = 3000
+
+// encode compresses the tiles and marks them as sent at that level, or as
+// lossless where that is the better choice. Result: uint16 count, then per
+// rectangle x, y, w, h (uint16), uint32 size, data (PNG or JPEG).
 func (t *tiler) encode(tiles []int, level int) ([]byte, error) {
-	rs := t.rects(tiles)
-	parts := make([][]byte, len(rs))
-	errs := make([]error, len(rs))
-	parallel(len(rs), func(i int) { parts[i], errs[i] = t.encodeRect(rs[i], level) })
+	var flat, rest []int
+	for _, i := range tiles {
+		if level < lossless && t.flat(i) {
+			flat = append(flat, i)
+		} else {
+			rest = append(rest, i)
+		}
+	}
+	rs := t.rects(flat)
+	nFlat := len(rs)
+	rs = append(rs, t.rects(rest)...)
+	parts, got, errs := make([][]byte, len(rs)), make([]int, len(rs)), make([]error, len(rs))
+	parallel(len(rs), func(i int) {
+		got[i] = level
+		if i < nFlat {
+			n := ((rs[i].Dx() + tileSize - 1) / tileSize) * ((rs[i].Dy() + tileSize - 1) / tileSize)
+			if parts[i], errs[i] = t.encodeRect(rs[i], lossless); errs[i] == nil && len(parts[i]) <= n*flatLimit {
+				got[i] = lossless
+				return
+			}
+		}
+		parts[i], errs[i] = t.encodeRect(rs[i], level)
+	})
 	out := binary.BigEndian.AppendUint16(nil, uint16(len(rs)))
 	for i, r := range rs {
 		if errs[i] != nil {
@@ -140,11 +181,23 @@ func (t *tiler) encode(tiles []int, level int) ([]byte, error) {
 		}
 		out = binary.BigEndian.AppendUint32(out, uint32(len(parts[i])))
 		out = append(out, parts[i]...)
-	}
-	for _, i := range tiles {
-		t.sent[i] = int8(level)
+		for ty := r.Min.Y / tileSize; ty*tileSize < r.Max.Y; ty++ {
+			for tx := r.Min.X / tileSize; tx*tileSize < r.Max.X; tx++ {
+				t.sent[ty*t.cols+tx] = int8(got[i])
+			}
+		}
 	}
 	return out, nil
+}
+
+// complete reports whether the viewer has the whole picture without loss.
+func (t *tiler) complete() bool {
+	for _, s := range t.sent {
+		if s != lossless {
+			return false
+		}
+	}
+	return true
 }
 
 var pngEnc = png.Encoder{CompressionLevel: png.BestSpeed}
