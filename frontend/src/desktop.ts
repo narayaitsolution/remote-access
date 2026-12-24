@@ -9,7 +9,6 @@ import { contextMenu, h } from './ui';
 
 const HELLO = 1, FRAME = 2, CURSOR = 3, NOTICE = 5;
 const ACK = 16, INPUT = 17, DISPLAY = 18, PAUSE = 19, SCREEN = 20;
-const LOSSLESS = 6;
 
 interface Display { x: number; y: number; w: number; h: number }
 interface Hello { name: string; os: string; displays: Display[]; current: number }
@@ -135,7 +134,7 @@ export class DesktopView {
     for (let i = 0; i < n; i++) {
       const r = { x: v.getUint16(p), y: v.getUint16(p + 2), w: v.getUint16(p + 4), h: v.getUint16(p + 6) };
       const size = v.getUint32(p + 8);
-      const blob = new Blob([m.subarray(p + 12, p + 12 + size) as BlobPart], { type: level >= LOSSLESS ? 'image/png' : 'image/jpeg' });
+      const blob = new Blob([m.subarray(p + 12, p + 12 + size) as BlobPart], { type: m[p + 12] === 0x89 ? 'image/png' : 'image/jpeg' });
       jobs.push(createImageBitmap(blob).then(bmp => ({ ...r, bmp })));
       p += 12 + size;
     }

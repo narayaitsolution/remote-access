@@ -36,6 +36,7 @@ const FEATURES: { title: [string, string]; items: [string, string, string][] }[]
     ['Clipboard teks bersama (Ctrl+C / Ctrl+V) dan file komputer tujuan di sidebar', 'Shared text clipboard (Ctrl+C / Ctrl+V) and the other computer\'s files in the sidebar', '15.0'],
     ['Opsi remote di layar login, layar kunci, dan permintaan izin administrator (Windows)', 'Optional control of the sign-in screen, lock screen and administrator prompts (Windows)', '15.1'],
     ['Resolusi komputer tujuan mengikuti monitor Anda selama terhubung', 'The other computer uses the resolution of your monitor while connected', '15.2'],
+    ['Layar penuh 1:1 tanpa diperkecil (F11)', 'Full screen, pixel for pixel (F11)', '15.4'],
   ] },
   { title: ['File (sidebar SFTP)', 'Files (SFTP sidebar)'], items: [
     ['Sidebar mengikuti folder terminal; ikon file sama dengan Windows Explorer', 'The sidebar follows the terminal folder; file icons match Windows Explorer', '8.2'],

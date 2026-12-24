@@ -124,6 +124,7 @@ export class Layout {
   }
 
   private selectTab(tab: Tab) {
+    for (const p of hooks.allPanes()) if (p !== tab.active) p.setFull(false);
     this.cur = tab;
     for (const t of this.tabs) t.el.classList.toggle('hidden', t !== tab);
     this.renderTabs();
@@ -333,6 +334,11 @@ export class Layout {
     // A remote desktop gets every key except the few that lead back out of it.
     if (p.desk?.el.contains(e.target as globalThis.Node) &&
       !['new_tab', 'close_pane', 'toggle_sidebar', 'toggle_ai', 'fullscreen'].some(is)) return;
+    // These need the rest of the window.
+    if (p.full && !is('fullscreen') && ['new_tab', 'toggle_sidebar', 'toggle_ai'].some(is)) {
+      p.setFull(false);
+      if (is('toggle_sidebar') && store.settings.sidebarVisible) { e.preventDefault(); e.stopPropagation(); return; }
+    }
     if (is('new_tab')) this.newTab();
     else if (is('split_vertical')) this.split('row');
     else if (is('split_horizontal')) this.split('col');
@@ -364,6 +370,12 @@ export class Layout {
   }
 
   private async toggleFullscreen() {
+    const p = this.cur.active;
+    if (p.desk) { // also decides how the next connection starts
+      p.setFull(!p.full);
+      localStorage.setItem('desk-full', p.full ? '1' : '0');
+      return;
+    }
     if (await WindowIsFullscreen()) WindowUnfullscreen(); else WindowFullscreen();
   }
 

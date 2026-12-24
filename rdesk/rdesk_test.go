@@ -227,7 +227,7 @@ func TestDesktopStream(t *testing.T) {
 	}
 	eventually(t, "first frame", func() bool { v.mu.Lock(); defer v.mu.Unlock(); return v.n > 0 })
 	v.mu.Lock()
-	if v.lvl != startLevel {
+	if v.lvl != startLevel && v.lvl != lossless { // plain areas are sent without loss
 		t.Errorf("first frame at level %d", v.lvl)
 	}
 	v.mu.Unlock()
@@ -415,6 +415,7 @@ func TestRate(t *testing.T) {
 func TestSlowViewerGetsLowQuality(t *testing.T) {
 	t.Parallel()
 	scr := newFakeScreen(320, 200)
+	rand.New(rand.NewSource(1)).Read(scr.pix) // like a photo: not sent without loss at once
 	h := startTestHost(t, scr, nil)
 	v := connectViewer(t, h, 0)
 	eventually(t, "good quality first", func() bool { v.mu.Lock(); defer v.mu.Unlock(); return v.lvl >= 3 })
@@ -591,11 +592,11 @@ func TestAdaptsToSlowLink(t *testing.T) {
 			case <-time.After(33 * time.Millisecond):
 			}
 			scr.mu.Lock()
-			for y := 0; y < 360; y += 4 {
-				for x := 0; x < 640; x += 4 {
-					v := byte(rnd.Intn(256))
-					for i := 0; i < 16; i++ {
-						p := ((y+i/4)*1280 + x + i%4) * 4
+			for y := 0; y < 360; y += 2 {
+				for x := 0; x < 640; x += 2 {
+					v := byte(rnd.Intn(128) + 64)
+					for i := 0; i < 4; i++ {
+						p := ((y+i/2)*1280 + x + i%2) * 4
 						scr.pix[p], scr.pix[p+1], scr.pix[p+2] = v, v, v
 					}
 				}
@@ -771,6 +772,35 @@ func TestClipboardWaitsForUnlock(t *testing.T) {
 	eventually(t, "copy on the host", func() bool { return v.msg(MsgClipboard) == "dari host" })
 }
 
+// busyClip is in use by another program for a while.
+type busyClip struct {
+	fakeClip
+	busy atomic.Int32 // reads that still fail
+}
+
+func (c *busyClip) Get() (string, error) {
+	if c.busy.Add(-1) >= 0 {
+		return "", ErrClipboardBusy
+	}
+	return c.fakeClip.Get()
+}
+
+// A copy must not be lost because another program holds the clipboard.
+func TestClipboardBusy(t *testing.T) {
+	cb := &busyClip{}
+	c := NewClipSync(cb, true)
+	cb.Set("penting")
+	cb.busy.Store(12)
+	for range 12 {
+		if _, ok := c.Poll(); ok {
+			t.Fatal("read although busy")
+		}
+	}
+	if s, ok := c.Poll(); !ok || s != "penting" {
+		t.Fatalf("lost: %q %v", s, ok)
+	}
+}
+
 // After a reconnect the other side may have lost the text.
 func TestClipboardSentAgainAfterReconnect(t *testing.T) {
 	cb := &fakeClip{}
@@ -785,5 +815,34 @@ func TestClipboardSentAgainAfterReconnect(t *testing.T) {
 	c.Reset()
 	if s, ok := c.Poll(); !ok || s != "teks" {
 		t.Fatal("not sent again")
+	}
+}
+
+// Text goes out sharp at once, a photo at the asked level.
+func TestTextWithoutLoss(t *testing.T) {
+	tl := newTiler(256, 128)
+	f := &Frame{W: 256, H: 128, Stride: 1024, Pix: make([]byte, 1024*128)}
+	rnd := rand.New(rand.NewSource(1))
+	for y := range 128 {
+		for x := range 256 {
+			c := byte(250)
+			if x >= 128 {
+				c = byte(rnd.Intn(256)) // photo
+			} else if y%16 < 10 && rnd.Intn(8) == 0 {
+				c = 20 // letters
+			}
+			p := y*1024 + x*4
+			f.Pix[p], f.Pix[p+1], f.Pix[p+2] = c, c, c
+		}
+	}
+	tl.update(f)
+	if _, err := tl.encode(tl.below(0, 0), 2); err != nil {
+		t.Fatal(err)
+	}
+	if want := []int8{6, 6, 2, 2, 6, 6, 2, 2}; !slices.Equal(tl.sent, want) || tl.complete() {
+		t.Errorf("sent %v, want %v", tl.sent, want)
+	}
+	if n := len(tl.below(3, 0)); n != 4 {
+		t.Errorf("%d tiles to sharpen", n)
 	}
 }

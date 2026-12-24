@@ -3,7 +3,7 @@ import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { WebglAddon } from '@xterm/addon-webgl';
 import { Close, Connect, ConnectSibling, Reconnect, Resize, Write, WriteBinary } from '../wailsjs/go/main/App';
-import { ClipboardGetText, ClipboardSetText, EventsOn } from '../wailsjs/runtime/runtime';
+import { ClipboardGetText, ClipboardSetText, EventsOn, WindowFullscreen, WindowUnfullscreen } from '../wailsjs/runtime/runtime';
 import { askPassword, Picker } from './picker';
 import { DesktopView } from './desktop';
 import { hooks, refreshState, store, type ProfileView } from './state';
@@ -49,6 +49,16 @@ export class Pane {
   editorSrc: Pane | null = null;
   /** Set when this pane shows a remote desktop. */
   desk: DesktopView | null = null;
+
+  /** A remote desktop that covers the whole screen. */
+  full = false;
+  setFull(on: boolean) {
+    if (on === this.full || (on && !this.desk)) return;
+    this.full = on;
+    this.el.classList.toggle('full', on);
+    if (on) WindowFullscreen(); else WindowUnfullscreen();
+    this.desk?.focus();
+  }
 
   constructor(showPicker = true) {
     this.badge = h('div', { class: 'pane-badge hidden' });
@@ -166,6 +176,7 @@ export class Pane {
     if (this.sessionId) Close(this.sessionId);
     this.sessionId = '';
     this.outQ = [];
+    this.setFull(false);
     this.desk?.dispose();
     this.desk = null;
     this.term?.dispose();
@@ -306,7 +317,13 @@ export class Pane {
       this.unsubs.push(EventsOn('s:' + id, (st: { state: string; msg: string }) => this.onDesktopState(st)));
       this.setState('connected');
       if (save) refreshState();
-      if (hooks.activePane() === this) this.focus();
+      if (hooks.activePane() === this) {
+        this.focus();
+        if (localStorage.getItem('desk-full') !== '0') {
+          this.setFull(true);
+          toast(t('Layar penuh. Tekan {0} atau arahkan mouse ke tepi atas untuk keluar, misalnya untuk membuka sidebar file.', keyLabel('fullscreen')));
+        }
+      }
     } catch (e) {
       if (this.disposed) return;
       if (String(e).startsWith('auth:')) {
@@ -330,6 +347,7 @@ export class Pane {
       Reconnect(this.sessionId, '').catch(e => this.onDesktopState({ state: 'error', msg: errMsg(e) }));
     }];
     const back: [string, () => void] = [t('Daftar server'), () => this.showPicker()];
+    if (st.state === 'exited' || st.state === 'error') this.setFull(false);
     switch (st.state) {
       case 'connected': this.message(''); this.setState('connected'); break;
       case 'reconnecting': this.badge.textContent = st.msg || t('Menyambung ulang…'); this.setState('reconnecting'); break;

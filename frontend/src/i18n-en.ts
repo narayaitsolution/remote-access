@@ -429,6 +429,7 @@ export const EN: Record<string, string> = {
   'Komputer ini tidak punya layar X11 yang bisa ditampilkan.': 'This computer has no X11 screen that can be shown.',
   'macOS belum mengizinkan perekaman layar. Aktifkan Remote Terminal di System Settings → Privacy & Security → Screen Recording dan Accessibility, lalu buka ulang aplikasinya di sana.': 'macOS has not allowed screen recording yet. Turn on Remote Terminal in System Settings → Privacy & Security → Screen Recording and Accessibility, then reopen the app there.',
   'Kirim tombol khusus': 'Send special keys',
+  'Layar penuh. Tekan {0} atau arahkan mouse ke tepi atas untuk keluar, misalnya untuk membuka sidebar file.': 'Full screen. Press {0} or move the mouse to the top edge to leave, for example to open the file sidebar.',
   'Kualitas gambar (otomatis, mengikuti koneksi) dan waktu respons': 'Picture quality (automatic, follows the connection) and response time',
   'Monitor {0} ({1}×{2})': 'Monitor {0} ({1}×{2})',
   'Remote Desktop: {0} sedang terhubung ke komputer ini': 'Remote Desktop: {0} is connected to this computer',

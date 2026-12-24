@@ -36,21 +36,19 @@ type DesktopConfig struct {
 	LoginScreen  bool   `toml:"login_screen,omitempty"`  // hosted by the Windows service
 }
 
-// clipboard is the clipboard of this computer, through Wails on every system.
+// clipboard is the clipboard of this computer through Wails (Linux, macOS).
 type clipboard struct{ a *App }
 
 func (c clipboard) Get() (string, error) { return runtime.ClipboardGetText(c.a.ctx) }
-func (c clipboard) Set(s string) error {
-	if goruntime.GOOS == "windows" {
-		s = strings.ReplaceAll(s, "\n", "\r\n")
-	}
-	return runtime.ClipboardSetText(c.a.ctx, s)
-}
-func (c clipboard) Seq() uint32 { return rdesk.ClipboardSeq() }
+func (c clipboard) Set(s string) error   { return runtime.ClipboardSetText(c.a.ctx, s) }
+func (c clipboard) Seq() uint32          { return rdesk.ClipboardSeq() }
 
 func (a *App) clipboard() rdesk.Clipboard {
 	if a.ctx == nil { // tests
 		return a.clipHook
+	}
+	if c := nativeClipboard(); c != nil {
+		return c
 	}
 	return clipboard{a}
 }
