@@ -34,9 +34,17 @@ Computers on the same network (or VPN) that run Remote Terminal can control each
 
 | Computer to control | Notes |
 |---|---|
-| Windows 10/11 | The lock screen and administrator (UAC) prompts cannot be shown. Programs running as administrator can only be controlled when Remote Terminal runs as administrator too. |
+| Windows 10/11 | For the sign-in screen, lock screen, administrator (UAC) prompts and programs running as administrator, turn on *Also allow on the sign-in screen* (see below). |
 | Linux (experimental) | Xorg/X11 sessions only, not Wayland. |
 | macOS (experimental) | Allow *Screen Recording* and *Accessibility* in System Settings. See [Installation](#installation) for the first start. |
+
+**Sign-in screen (Windows, off by default)**: with *Also allow on the sign-in screen* in the same window, the computer can also be controlled while it is locked, after a restart and while the app is closed.
+
+- Windows asks for administrator permission once, to install a service in `C:\Program Files\Remote Terminal Service`. It runs with full rights (SYSTEM), so choose a strong access password. Turning the option off removes it; do that before deleting the app.
+- The firewall is opened for *private* and *domain* networks only.
+- Files are opened as the signed-in user, so they are available once someone has signed in.
+- After updating the app, press *Apply* once to update the service.
+- Sign-in screens that require `Ctrl+Alt+Del` first are not supported.
 
 The default port is 47620 (TCP, plus UDP for the search). Sound, printers and copying files through the clipboard are not included.
 
@@ -134,6 +142,7 @@ The full Indonesian changelog is in [`CHANGELOG.id.md`](CHANGELOG.id.md) and in 
 
 | Version | Type | Changes |
 |---|---|---|
+| **15.1** | Fix | Remote desktop can include the **Windows sign-in screen**, lock screen and administrator prompts, also after a restart (optional service, off by default). Fixes updates on Linux and macOS, where 15.0 offered the Windows file: download 15.1 there by hand. |
 | **15.0** | Feature | **Remote desktop** between computers on the local network that run Remote Terminal: automatic quality that puts response time first, shared text clipboard, the other computer's files in the sidebar, network search, monitor choice. Allow access with the monitor icon at the top. Experimental builds for Linux and macOS. |
 | **14.1** | Fix | **Agent mode** shows every action on the main screen (former hidden commands are typed in a terminal, `cat` / `ls -la` for reading files and folders); reasoning, questions and confirmations stay in the AI Sidebar. |
 | **14.0** | Feature | **Keymap** (gear icon, formerly a wrench → *Keymap*): lists the shortcuts and lets you change, clear or restore each one; saved in `config.toml`. |

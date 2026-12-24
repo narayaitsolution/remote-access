@@ -125,7 +125,7 @@ export function SaveProfile(arg1:main.ProfileInput):Promise<main.ProfileView>;
 
 export function SaveSettings(arg1:main.Settings):Promise<void>;
 
-export function SetDesktopHost(arg1:boolean,arg2:string,arg3:number):Promise<void>;
+export function SetDesktopHost(arg1:boolean,arg2:string,arg3:number,arg4:boolean):Promise<void>;
 
 export function SetUnsavedCount(arg1:number):Promise<void>;
 

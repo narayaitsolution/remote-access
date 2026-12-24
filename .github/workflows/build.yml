@@ -35,6 +35,23 @@ jobs:
       - name: Go tests
         run: go test ./...
 
+      # Installs the real service, locks the screen and controls it.
+      - name: Sign-in screen service test
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force shots | Out-Null
+          $env:RDESK_SERVICE_TEST = '1'
+          $env:RDESK_SHOTS = "$pwd\shots"
+          go test . -run 'TestLoginScreenService' -v
+
+      - name: Keep the test pictures
+        if: ${{ always() && !startsWith(github.ref, 'refs/tags/v') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: sign-in-screen-test
+          path: shots
+          retention-days: 14
+
       - name: Type-check frontend
         working-directory: frontend
         run: |

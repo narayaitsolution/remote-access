@@ -36,6 +36,8 @@ func NewClipSync(cb Clipboard, known bool) *ClipSync {
 	return c
 }
 
+func crlf(s string) string { return strings.ReplaceAll(lf(s), "\n", "\r\n") }
+
 func lf(s string) string { return strings.ReplaceAll(s, "\r\n", "\n") }
 
 // Poll returns the text when it was changed on this computer.

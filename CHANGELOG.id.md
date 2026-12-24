@@ -3,6 +3,11 @@
 Fitur baru menaikkan angka utama (mis. 10.0 → 11.0); perbaikan dan perubahan kecil menaikkan angka di belakang titik (mis. 8.1 → 8.2).
 Bagian setiap versi di file ini ditampilkan di jendela Informasi aplikasi dan di jendela update.
 
+## 15.1
+- **Remote di layar login (Windows)**: opsi baru *Izinkan juga di layar login* di jendela Remote Desktop (ikon monitor) pada komputer tujuan. Layar login, layar kunci, dan permintaan izin administrator (UAC) bisa dilihat dan dikendalikan, juga setelah komputer di-restart dan saat aplikasinya ditutup. Bawaannya mati; saat diaktifkan, Windows meminta izin administrator untuk memasang service.
+- **File tetap milik pengguna**: sidebar membuka file sebagai pengguna yang sedang login di komputer tujuan. Sebelum ada yang login, file belum bisa dibuka.
+- **Perbaikan update di Linux dan macOS**: versi 15.0 menawarkan file Windows. Pengguna Linux dan macOS perlu mengunduh 15.1 langsung dari halaman Releases; setelah itu update berjalan normal.
+
 ## 15.0
 - **Remote Desktop di jaringan lokal**: komputer yang menjalankan Remote Terminal bisa saling me-remote. Di komputer tujuan, klik ikon monitor di bagian atas, isi password akses, lalu *Terapkan*. Di komputer Anda: *Server baru* → *Remote Desktop*; komputer di jaringan yang sama dicari otomatis, atau isi alamat IP-nya.
 - **Gambar mengikuti koneksi**: respons cepat didahulukan. Kualitas mulai rendah, naik bertahap selama koneksi lancar sampai gambar tajam tanpa kompresi, dan langsung turun saat koneksi melambat. Ukuran gambar menyesuaikan panel dan perubahan resolusi di komputer tujuan; monitor bisa dipilih.

@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -163,5 +164,15 @@ func TestDonorsFile(t *testing.T) {
 	}
 	if d, _ := parseDonors([]byte(`{"links":[{"name":"x","url":"javascript:alert(1)"}]}`)); len(d.Links) != 0 || d.Donors == nil {
 		t.Errorf("unsafe link kept: %+v", d)
+	}
+}
+
+// Every system must be offered its own file, never another system's.
+func TestUpdateFileForThisSystem(t *testing.T) {
+	want := map[string]string{"windows": "RemoteTerminal.exe", "linux": "RemoteTerminal-linux-x64", "darwin": "RemoteTerminal-macos.zip"}[runtime.GOOS]
+	for _, n := range []string{"RemoteTerminal-linux-x64", "RemoteTerminal-macos.zip", "RemoteTerminal.exe"} {
+		if isUpdateFile(n) != (n == want) {
+			t.Errorf("%s on %s: %v", n, runtime.GOOS, isUpdateFile(n))
+		}
 	}
 }

@@ -246,8 +246,8 @@ export function SaveSettings(arg1) {
   return window['go']['main']['App']['SaveSettings'](arg1);
 }
 
-export function SetDesktopHost(arg1, arg2, arg3) {
-  return window['go']['main']['App']['SetDesktopHost'](arg1, arg2, arg3);
+export function SetDesktopHost(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['SetDesktopHost'](arg1, arg2, arg3, arg4);
 }
 
 export function SetUnsavedCount(arg1) {

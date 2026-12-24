@@ -2,6 +2,7 @@ package main
 
 import (
 	"embed"
+	"os"
 
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
@@ -13,6 +14,9 @@ import (
 var assets embed.FS
 
 func main() {
+	if runDeskMode(os.Args[1:]) { // the sign-in screen service, not the app
+		return
+	}
 	app := NewApp()
 	err := wails.Run(&options.App{
 		Title:            "Remote Terminal " + appVersion,
