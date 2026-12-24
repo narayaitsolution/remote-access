@@ -277,7 +277,7 @@ type hostStatus struct {
 func (s *hostStatus) info() serviceInfo {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	i := serviceInfo{Version: appVersion, Running: s.h != nil, Error: s.err, Port: s.port, Clients: []rdesk.Client{}, Desktop: rdesk.InputDesktop()}
+	i := serviceInfo{Version: appVersion, Build: buildID(), Running: s.h != nil, Error: s.err, Port: s.port, Clients: []rdesk.Client{}, Desktop: rdesk.InputDesktop()}
 	if s.h != nil {
 		i.Fingerprint, i.Clients = s.h.Fingerprint(), s.h.Clients()
 	}
@@ -285,6 +285,7 @@ func (s *hostStatus) info() serviceInfo {
 }
 
 func runHelper() {
+	buildID()
 	var st hostStatus
 	go func() {
 		b := make([]byte, 1)

@@ -388,7 +388,7 @@ func (a *App) DesktopHostInfo() DesktopHost {
 			if i.Clients != nil {
 				out.Clients = i.Clients
 			}
-			if i.Version != appVersion {
+			if i.Build != buildID() {
 				out.ServiceOld = i.Version
 			}
 		}
@@ -458,7 +458,7 @@ func (a *App) applyHostLocked(old, c DesktopConfig) error {
 		return errors.New(L("layar login hanya bisa di-remote di Windows", "the sign-in screen can only be shared on Windows"))
 	}
 	if installed && old == c {
-		if i, err := s.Info(); err == nil && i.Running && i.Version == appVersion && i.Port == c.port() {
+		if i, err := s.Info(); err == nil && i.Running && i.Build == buildID() && i.Port == c.port() {
 			return nil
 		}
 	}

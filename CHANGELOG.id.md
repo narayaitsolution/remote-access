@@ -3,10 +3,8 @@
 Fitur baru menaikkan angka utama (mis. 10.0 → 11.0); perbaikan dan perubahan kecil menaikkan angka di belakang titik (mis. 8.1 → 8.2).
 Bagian setiap versi di file ini ditampilkan di jendela Informasi aplikasi dan di jendela update.
 
-## 15.4
-- **Perbaikan copy-paste Remote Desktop**: teks yang disalin saat komputer tujuan masih terkunci atau di layar login tidak lagi hilang, tetapi dipasang di clipboard setelah layarnya terbuka. Teks juga dikirim ulang setelah koneksi tersambung kembali. Di komputer tujuan yang memakai service layar login, klik *Terapkan* setelah update.
-
 ## 15.3
+- **Perbaikan copy-paste Remote Desktop**: teks yang disalin saat komputer tujuan masih terkunci atau di layar login tidak lagi hilang, tetapi dipasang di clipboard setelah layarnya terbuka. Teks juga dikirim ulang setelah koneksi tersambung kembali. Di komputer tujuan yang memakai service layar login, klik *Terapkan* setelah update.
 - **Perbaikan Remote Desktop**: pesan "Layar komputer ini sedang tidak bisa ditampilkan" kini hilang setelah layar komputer tujuan tampil kembali. Sebelumnya pesan itu bisa tertinggal setelah koneksi tersambung ulang, misalnya sesudah login.
 
 ## 15.2
