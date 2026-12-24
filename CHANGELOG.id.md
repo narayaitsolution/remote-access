@@ -3,6 +3,9 @@
 Fitur baru menaikkan angka utama (mis. 10.0 → 11.0); perbaikan dan perubahan kecil menaikkan angka di belakang titik (mis. 8.1 → 8.2).
 Bagian setiap versi di file ini ditampilkan di jendela Informasi aplikasi dan di jendela update.
 
+## 15.5
+- **Autostart (Windows dan Linux)**: opsi baru di jendela setting (ikon gear). Aplikasi terbuka dalam keadaan minimize setelah pengguna login, sehingga komputer yang sudah diizinkan untuk di-remote bisa di-remote lagi setelah restart. Autostart tidak menyambung ke server mana pun, dan bawaannya mati. Di Linux, aktifkan juga login otomatis jika tidak ada yang login di tempat. Di Windows, opsi *Izinkan juga di layar login* sudah menyala sendiri bersama komputer, jadi tidak memerlukan autostart.
+
 ## 15.4
 - **Remote Desktop layar penuh 1:1**: saat terhubung, layar komputer tujuan memenuhi monitor Anda tanpa diperkecil, sehingga setajam aslinya. Tekan *F11* atau arahkan mouse ke tepi atas untuk keluar, misalnya untuk membuka sidebar file. Pilihan terakhir diingat untuk koneksi berikutnya.
 - **Teks lebih tajam**: bagian layar yang berisi teks, garis, dan warna polos langsung dikirim tanpa kompresi yang mengaburkan, tanpa menunggu kualitas naik. Foto dan video tetap mengikuti kecepatan koneksi.

@@ -76,7 +76,7 @@ To control this computer from another one:
   ```bash
   sudo ufw allow from 192.168.1.0/24 to any port 47620
   ```
-- You must be logged in to the desktop with the app running. To start it at login, add it to your desktop's autostart (Xfce: *Session and Startup* → *Application Autostart*).
+- You must be logged in to the desktop with the app running. To have it back after a restart, turn on *Autostart* in the settings (gear icon). The Linux sign-in screen cannot be controlled, so if nobody signs in at the computer, also turn on automatic login (Linux Mint: *Login Window* → *Users*). Anyone who can switch the computer on can then use it.
 - `hostname -I` shows the IP address, in case the search does not find the computer.
 
 ### macOS (experimental)
@@ -143,6 +143,7 @@ The full Indonesian changelog is in [`CHANGELOG.id.md`](CHANGELOG.id.md) and in 
 
 | Version | Type | Changes |
 |---|---|---|
+| **15.5** | Feature | **Autostart** option in the settings (Windows and Linux): opens the app minimized after signing in, so the computer can be controlled again after a restart. |
 | **15.4** | Fix | Remote desktop: true **full screen** without scaling, started on connect (`F11` to leave); text and plain areas are sent without loss at once; a copy is no longer lost while another program uses the clipboard. |
 | **15.3** | Fix | Remote desktop: the message that the screen cannot be shown no longer stays after a reconnect, for example after signing in. Clipboard: text copied while the other computer is locked is no longer lost, and it is sent again after a reconnect. |
 | **15.2** | Fix | Remote desktop uses **the resolution of your monitor** on the other computer while connected (its own when not supported), and picture quality starts at **medium** instead of low, with text readable at the lowest quality. |
