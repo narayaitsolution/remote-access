@@ -66,6 +66,9 @@ func (a *App) startup(ctx context.Context) {
 	if err != nil {
 		a.cfgErr = err.Error()
 	}
+	if a.host.svc = newLoginService(); a.host.svc != nil {
+		go a.watchService()
+	}
 	go a.startHostAtLaunch()
 }
 

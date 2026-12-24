@@ -203,6 +203,15 @@ func changelogSection(md, version string) string {
 	return strings.TrimSpace(rest)
 }
 
+// isUpdateFile reports whether a release file is the one for this system. The
+// .exe had the version in its name once.
+func isUpdateFile(name string) bool {
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(filepath.Ext(name), ".exe")
+	}
+	return name == updateExeName
+}
+
 // evaluateReleases picks the versions newer than current from a release list.
 func evaluateReleases(current string, rels []ghRelease) UpdateInfo {
 	info := UpdateInfo{Current: current, Latest: current}
@@ -214,7 +223,7 @@ func evaluateReleases(current string, rels []ghRelease) UpdateInfo {
 		v := strings.TrimPrefix(r.TagName, "v")
 		if !info.Available {
 			for _, as := range r.Assets {
-				if strings.EqualFold(filepath.Ext(as.Name), ".exe") && strings.HasPrefix(as.URL, updateDLPrefix) {
+				if isUpdateFile(as.Name) && strings.HasPrefix(as.URL, updateDLPrefix) {
 					info.AssetURL, info.AssetName, info.Size = as.URL, as.Name, as.Size
 					break
 				}
@@ -333,6 +342,7 @@ func (a *App) DownloadUpdate(url string) (string, error) {
 		}
 	}
 	tmp.Close()
+	os.Chmod(tmp.Name(), 0o755) // Linux: ready to run
 	if total > 0 && done != total {
 		os.Remove(tmp.Name())
 		return "", fmt.Errorf(L("unduhan tidak lengkap (%d dari %d byte)", "incomplete download (%d of %d bytes)"), done, total)
@@ -343,7 +353,8 @@ func (a *App) DownloadUpdate(url string) (string, error) {
 	for i := 1; i < 100; i++ {
 		name := updateExeName
 		if i > 1 {
-			name = fmt.Sprintf("RemoteTerminal (%d).exe", i)
+			ext := filepath.Ext(updateExeName)
+			name = fmt.Sprintf("%s (%d)%s", strings.TrimSuffix(updateExeName, ext), i, ext)
 		}
 		dst := filepath.Join(dir, name)
 		if _, err := os.Stat(dst); err == nil {

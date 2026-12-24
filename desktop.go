@@ -7,6 +7,7 @@ package main
 import (
 	"bytes"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -32,6 +33,7 @@ type DesktopConfig struct {
 	Enabled      bool   `toml:"enabled"`
 	Port         int    `toml:"port"`
 	PasswordHash string `toml:"password_hash,omitempty"` // bcrypt
+	LoginScreen  bool   `toml:"login_screen,omitempty"`  // hosted by the Windows service
 }
 
 // clipboard is the clipboard of this computer, through Wails on every system.
@@ -342,6 +344,11 @@ type DesktopHost struct {
 	Fingerprint string         `json:"fingerprint"`
 	Clients     []rdesk.Client `json:"clients"`
 	OS          string         `json:"os"`
+	// Windows: the service that also shows the sign-in screen.
+	LoginSupported bool   `json:"loginSupported"`
+	LoginScreen    bool   `json:"loginScreen"`   // installed
+	ServiceOld     string `json:"serviceOld"`    // its version, when not this app's
+	PublicNetwork  bool   `json:"publicNetwork"` // blocked by the firewall there
 }
 
 type hostState struct {
@@ -349,6 +356,8 @@ type hostState struct {
 	h    *rdesk.Host
 	err  string
 	plat rdesk.Platform
+	svc  loginService // nil = not available on this system
+	seen string       // last state of the service, to notice changes
 }
 
 func (a *App) DesktopHostInfo() DesktopHost {
@@ -363,6 +372,26 @@ func (a *App) DesktopHostInfo() DesktopHost {
 	if a.host.h != nil {
 		out.Fingerprint, out.Clients = a.host.h.Fingerprint(), a.host.h.Clients()
 	}
+	if s := a.host.svc; s != nil {
+		out.LoginSupported = true
+		if a.host.h == nil && s.Installed() {
+			out.LoginScreen, out.Enabled, out.PublicNetwork = true, true, s.PublicNetwork()
+			i, err := s.Info()
+			if err != nil {
+				out.Error = L("Service Remote Desktop di komputer ini tidak menjawab. Klik Terapkan untuk memasangnya ulang.",
+					"The Remote Desktop service on this computer does not answer. Press Apply to install it again.")
+				out.ServiceOld = "?"
+				return out
+			}
+			out.Running, out.Error, out.Port, out.Fingerprint = i.Running, i.Error, i.Port, i.Fingerprint
+			if i.Clients != nil {
+				out.Clients = i.Clients
+			}
+			if i.Version != appVersion {
+				out.ServiceOld = i.Version
+			}
+		}
+	}
 	return out
 }
 
@@ -374,12 +403,15 @@ func (c DesktopConfig) port() int {
 }
 
 // SetDesktopHost turns access to this computer on or off. An empty password
-// keeps the current one. A change disconnects whoever is connected.
-func (a *App) SetDesktopHost(enabled bool, password string, port int) error {
+// keeps the current one. A change disconnects whoever is connected. With
+// loginScreen the Windows service does the hosting; installing, changing and
+// removing it asks for administrator approval.
+func (a *App) SetDesktopHost(enabled bool, password string, port int, loginScreen bool) error {
 	a.cfgMu.Lock()
 	c := a.cfg.Desktop
 	a.cfgMu.Unlock()
-	c.Enabled, c.Port = enabled, port
+	old := c
+	c.Enabled, c.Port, c.LoginScreen = enabled, port, enabled && loginScreen
 	c.Port = c.port()
 	if password != "" {
 		if len(password) < 8 || len(password) > 72 {
@@ -396,11 +428,8 @@ func (a *App) SetDesktopHost(enabled bool, password string, port int) error {
 	}
 	a.host.mu.Lock()
 	defer a.host.mu.Unlock()
-	a.stopHostLocked()
-	if enabled {
-		if err := a.startHostLocked(c); err != nil {
-			return err
-		}
+	if err := a.applyHostLocked(old, c); err != nil {
+		return err
 	}
 	a.cfgMu.Lock()
 	defer a.cfgMu.Unlock()
@@ -408,9 +437,83 @@ func (a *App) SetDesktopHost(enabled bool, password string, port int) error {
 	return saveConfig(a.cfgPath, a.cfg)
 }
 
+// applyHostLocked starts or stops hosting, in the app or in the service.
+func (a *App) applyHostLocked(old, c DesktopConfig) error {
+	s := a.host.svc
+	installed := s != nil && s.Installed()
+	if !c.LoginScreen {
+		if installed {
+			if err := s.Uninstall(); err != nil {
+				return err
+			}
+		}
+		a.stopHostLocked()
+		if c.Enabled {
+			return a.startHostLocked(c)
+		}
+		return nil
+	}
+	if s == nil {
+		return errors.New(L("layar login hanya bisa di-remote di Windows", "the sign-in screen can only be shared on Windows"))
+	}
+	if installed && old == c {
+		if i, err := s.Info(); err == nil && i.Running && i.Version == appVersion && i.Port == c.port() {
+			return nil
+		}
+	}
+	was := a.host.h != nil
+	a.stopHostLocked() // the service needs the port
+	// Create the key now, so the service gets the same one as the app.
+	key := filepath.Join(a.dir, desktopKeyFile)
+	_, err := rdesk.LoadHostKey(key)
+	if err == nil {
+		err = s.Install(serviceSetup{Port: c.port(), Hash: c.PasswordHash, KeyPath: key})
+	}
+	if err != nil {
+		if was && !s.Installed() {
+			a.startHostLocked(old)
+		}
+		return err
+	}
+	var i serviceInfo
+	for try := 0; try < 50; try++ {
+		if i, err = s.Info(); err == nil && i.Running {
+			return nil
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	if err == nil && i.Error != "" {
+		err = errors.New(i.Error)
+	}
+	return fmt.Errorf(L("service terpasang tetapi belum berjalan: %v", "the service is installed but not running yet: %v"), err)
+}
+
+// watchService reports changes in the service (viewers came or went) to the UI.
+func (a *App) watchService() {
+	for range time.Tick(2 * time.Second) {
+		a.host.mu.Lock()
+		now := ""
+		if a.host.svc.Installed() {
+			i, err := a.host.svc.Info()
+			i.Desktop = ""
+			b, _ := json.Marshal(i)
+			now = fmt.Sprint(string(b), err)
+		}
+		changed := now != a.host.seen
+		a.host.seen = now
+		a.host.mu.Unlock()
+		if changed {
+			a.emit("deskhost", nil)
+		}
+	}
+}
+
 func (a *App) KickDesktopClient(id string) {
 	a.host.mu.Lock()
 	h := a.host.h
+	if s := a.host.svc; h == nil && s != nil && s.Installed() {
+		s.Kick(id)
+	}
 	a.host.mu.Unlock()
 	if h != nil {
 		h.Kick(id)
@@ -452,7 +555,7 @@ func (a *App) startHostAtLaunch() {
 			return
 		}
 		a.host.mu.Lock()
-		if a.host.h != nil {
+		if a.host.h != nil || a.host.svc != nil && a.host.svc.Installed() { // the service hosts
 			a.host.mu.Unlock()
 			return
 		}

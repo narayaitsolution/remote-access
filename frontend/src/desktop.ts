@@ -15,7 +15,7 @@ interface Display { x: number; y: number; w: number; h: number }
 interface Hello { name: string; os: string; displays: Display[]; current: number }
 
 const noticeText = (code: string): string => ({
-  blocked: t('Layar komputer ini sedang tidak bisa ditampilkan (terkunci, atau ada permintaan izin administrator di sana).'),
+  blocked: t('Layar komputer ini sedang tidak bisa ditampilkan (terkunci, atau ada permintaan izin administrator di sana). Supaya bisa, aktifkan "Izinkan juga di layar login" pada pengaturan Remote Desktop di komputer itu.'),
   wayland: t('Komputer ini memakai Wayland, yang belum didukung. Login ulang di sana dengan sesi Xorg/X11.'),
   nodisplay: t('Komputer ini tidak punya layar X11 yang bisa ditampilkan.'),
   permission: t('macOS belum mengizinkan perekaman layar. Aktifkan Remote Terminal di System Settings → Privacy & Security → Screen Recording dan Accessibility, lalu buka ulang aplikasinya di sana.'),

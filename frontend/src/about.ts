@@ -34,6 +34,7 @@ const FEATURES: { title: [string, string]; items: [string, string, string][] }[]
     ['Remote komputer lain di jaringan lokal yang memakai Remote Terminal (Windows; Linux dan macOS eksperimental)', 'Control other computers on the local network running Remote Terminal (Windows; Linux and macOS experimental)', '15.0'],
     ['Respons cepat didahulukan; kualitas gambar naik bertahap mengikuti koneksi', 'Response time first; picture quality rises step by step with the connection', '15.0'],
     ['Clipboard teks bersama (Ctrl+C / Ctrl+V) dan file komputer tujuan di sidebar', 'Shared text clipboard (Ctrl+C / Ctrl+V) and the other computer\'s files in the sidebar', '15.0'],
+    ['Opsi remote di layar login, layar kunci, dan permintaan izin administrator (Windows)', 'Optional control of the sign-in screen, lock screen and administrator prompts (Windows)', '15.1'],
   ] },
   { title: ['File (sidebar SFTP)', 'Files (SFTP sidebar)'], items: [
     ['Sidebar mengikuti folder terminal; ikon file sama dengan Windows Explorer', 'The sidebar follows the terminal folder; file icons match Windows Explorer', '8.2'],

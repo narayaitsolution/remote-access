@@ -498,6 +498,10 @@ func (s *Session) getSFTP() (*sftp.Client, error) {
 		sftp.UseConcurrentWrites(true),
 		sftp.UseConcurrentReads(true),
 		sftp.MaxConcurrentRequestsPerFile(64))
+	if err != nil && s.desk != nil {
+		client.Close()
+		return nil, errors.New(L("File baru bisa dibuka setelah ada yang login di komputer itu.", "Files are available once someone has signed in on that computer."))
+	}
 	if err != nil {
 		return nil, fmt.Errorf(L("SFTP tidak tersedia: %w", "SFTP not available: %w"), err)
 	}

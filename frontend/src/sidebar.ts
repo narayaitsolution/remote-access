@@ -183,7 +183,11 @@ export class Sidebar {
       this.render();
       return true;
     } catch (e) {
-      if (seq === this.loadSeq) toast(t('Gagal membuka folder: ') + errMsg(e), 'error');
+      if (seq !== this.loadSeq) return false;
+      if (p.desk && !this.path) { // nobody signed in there yet: try again by itself
+        this.placeholder(errMsg(e));
+        setTimeout(() => { if (seq === this.loadSeq && p === this.pane && p.connected && !this.path) void this.navigate('', false); }, 5000);
+      } else toast(t('Gagal membuka folder: ') + errMsg(e), 'error');
       return false;
     } finally {
       if (seq === this.loadSeq) this.loading = false;

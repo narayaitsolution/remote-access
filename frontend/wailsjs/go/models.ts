@@ -275,6 +275,10 @@ export namespace main {
 	    fingerprint: string;
 	    clients: rdesk.Client[];
 	    os: string;
+	    loginSupported: boolean;
+	    loginScreen: boolean;
+	    serviceOld: string;
+	    publicNetwork: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new DesktopHost(source);
@@ -292,6 +296,10 @@ export namespace main {
 	        this.fingerprint = source["fingerprint"];
 	        this.clients = this.convertValues(source["clients"], rdesk.Client);
 	        this.os = source["os"];
+	        this.loginSupported = source["loginSupported"];
+	        this.loginScreen = source["loginScreen"];
+	        this.serviceOld = source["serviceOld"];
+	        this.publicNetwork = source["publicNetwork"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

@@ -3,6 +3,8 @@ package main
 import (
 	"encoding/binary"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
@@ -14,6 +16,7 @@ import (
 	"remote-terminal/rdesk"
 
 	"github.com/gorilla/websocket"
+	"golang.org/x/crypto/ssh"
 )
 
 // stillScreen is a small, unchanging screen that records input.
@@ -76,13 +79,13 @@ func TestRemoteDesktop(t *testing.T) {
 	host := desktopTestApp(t)
 	host.host.plat = scr
 	port := freePort(t)
-	if host.SetDesktopHost(true, "", port) == nil {
+	if host.SetDesktopHost(true, "", port, false) == nil {
 		t.Fatal("enabled without a password")
 	}
-	if host.SetDesktopHost(true, "pendek", port) == nil {
+	if host.SetDesktopHost(true, "pendek", port, false) == nil {
 		t.Fatal("short password accepted")
 	}
-	if err := host.SetDesktopHost(true, "rahasia-123", port); err != nil {
+	if err := host.SetDesktopHost(true, "rahasia-123", port, false); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { host.shutdown(nil) })
@@ -218,10 +221,111 @@ func TestRemoteDesktop(t *testing.T) {
 	}
 	waitFor(t, "connected again", func() bool { return last() == stateConnected && len(host.DesktopHostInfo().Clients) == 1 })
 
-	if err := host.SetDesktopHost(false, "", port); err != nil {
+	if err := host.SetDesktopHost(false, "", port, false); err != nil {
 		t.Fatal(err)
 	}
 	if i := host.DesktopHostInfo(); i.Running || i.Enabled || !i.HasPassword {
 		t.Errorf("still on: %+v", i)
 	}
+}
+
+// fakeService stands in for the Windows service.
+type fakeService struct {
+	setup     *serviceSetup
+	info      serviceInfo
+	installs  int
+	fail      error
+	kicked    string
+	portInUse func() bool // checked while installing
+	busy      bool
+}
+
+func (f *fakeService) Installed() bool            { return f.setup != nil }
+func (f *fakeService) Info() (serviceInfo, error) { return f.info, nil }
+func (f *fakeService) Kick(id string) error       { f.kicked = id; return nil }
+func (f *fakeService) PublicNetwork() bool        { return false }
+func (f *fakeService) Uninstall() error {
+	if f.fail == nil {
+		f.setup = nil
+	}
+	return f.fail
+}
+func (f *fakeService) Install(s serviceSetup) error {
+	f.installs++
+	f.busy = f.busy || f.portInUse()
+	if f.fail == nil {
+		f.setup = &s
+		f.info = serviceInfo{Version: appVersion, Running: true, Port: s.Port, Clients: []rdesk.Client{{ID: "v1"}}}
+	}
+	return f.fail
+}
+
+// Hosting moves between the app and the service, and a refused administrator
+// prompt changes nothing.
+func TestLoginScreenSwitch(t *testing.T) {
+	a := desktopTestApp(t)
+	t.Cleanup(func() { a.shutdown(nil) })
+	port := freePort(t)
+	svc := &fakeService{portInUse: func() bool {
+		ln, err := net.Listen("tcp", fmt.Sprintf(":%d", port))
+		if err == nil {
+			ln.Close()
+		}
+		return err != nil
+	}}
+	a.host.plat, a.host.svc = &stillScreen{}, svc
+	check := func(what string, err error, inApp, inService bool) {
+		t.Helper()
+		if err != nil {
+			t.Fatalf("%s: %v", what, err)
+		}
+		i := a.DesktopHostInfo()
+		if (a.host.h != nil) != inApp || svc.Installed() != inService || i.LoginScreen != inService || i.Running != (inApp || inService) {
+			t.Fatalf("%s: app %v, service %v, %+v", what, a.host.h != nil, svc.Installed(), i)
+		}
+	}
+	check("app", a.SetDesktopHost(true, "rahasia-123", port, false), true, false)
+	fp := a.DesktopHostInfo().Fingerprint
+
+	svc.fail = errors.New("refused")
+	if a.SetDesktopHost(true, "", port, true) == nil {
+		t.Fatal("refused install not reported")
+	}
+	check("refused", nil, true, false)
+	if a.cfg.Desktop.LoginScreen {
+		t.Fatal("refused install saved")
+	}
+	svc.fail = nil
+	check("service", a.SetDesktopHost(true, "", port, true), false, true)
+	key, err := rdesk.LoadHostKey(svc.setup.KeyPath)
+	if err != nil || ssh.FingerprintSHA256(key.PublicKey()) != fp || svc.setup.Hash != a.cfg.Desktop.PasswordHash || svc.busy {
+		t.Fatalf("setup %+v, busy %v, %v", svc.setup, svc.busy, err)
+	}
+	n := svc.installs
+	check("unchanged", a.SetDesktopHost(true, "", port, true), false, true)
+	if svc.installs != n {
+		t.Fatal("asked for administrator rights without a change")
+	}
+	svc.info.Version = "15.0"
+	if a.DesktopHostInfo().ServiceOld != "15.0" {
+		t.Fatal("old service not reported")
+	}
+	check("update", a.SetDesktopHost(true, "", port, true), false, true)
+	if svc.installs != n+1 {
+		t.Fatal("old service not replaced")
+	}
+	a.startHostAtLaunch() // must leave the port to the service
+	check("launch", nil, false, true)
+	a.KickDesktopClient("v1")
+	if svc.kicked != "v1" {
+		t.Fatal("not kicked")
+	}
+	svc.fail = errors.New("refused")
+	if a.SetDesktopHost(false, "", port, false) == nil {
+		t.Fatal("refused removal not reported")
+	}
+	check("removal refused", nil, false, true)
+	svc.fail = nil
+	check("back", a.SetDesktopHost(true, "", port, false), true, false)
+	check("off", a.SetDesktopHost(false, "", port, false), false, false)
 }

@@ -6,6 +6,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"sort"
@@ -34,6 +35,9 @@ type Config struct {
 	Clipboard    Clipboard
 	Platform     Platform
 	OnChange     func() // viewers came or went
+	// Files prepares a file connection and returns what serves it. Default:
+	// ServeFiles in this process.
+	Files func() (func(io.ReadWriteCloser), error)
 }
 
 // Host lets other computers on the local network see and control this one.
@@ -252,7 +256,7 @@ func (h *Host) handle(nc net.Conn) {
 			}
 		case "session":
 			if ch, rq, err := nch.Accept(); err == nil {
-				go serveFiles(ch, rq)
+				go h.serveFiles(ch, rq)
 			}
 		default:
 			nch.Reject(ssh.UnknownChannelType, "not supported")
@@ -288,24 +292,36 @@ func (h *Host) changed() {
 }
 
 // serveFiles answers the sftp subsystem. There is no shell or exec.
-func serveFiles(ch ssh.Channel, reqs <-chan *ssh.Request) {
+func (h *Host) serveFiles(ch ssh.Channel, reqs <-chan *ssh.Request) {
 	defer ch.Close()
 	for r := range reqs {
 		ok := r.Type == "subsystem" && len(r.Payload) > 4 && string(r.Payload[4:]) == "sftp"
+		serve := ServeFiles
+		if ok && h.cfg.Files != nil {
+			var err error
+			serve, err = h.cfg.Files()
+			ok = err == nil
+		}
 		r.Reply(ok, nil)
 		if !ok {
 			continue
 		}
 		go ssh.DiscardRequests(reqs)
-		opts := []sftp.ServerOption{sftp.WindowsRootEnumeratesDrives()}
-		if home, err := os.UserHomeDir(); err == nil {
-			opts = append(opts, sftp.WithServerWorkingDirectory(slashPath(home)))
-		}
-		if srv, err := sftp.NewServer(ch, opts...); err == nil {
-			srv.Serve()
-			srv.Close()
-		}
+		serve(ch)
 		return
+	}
+}
+
+// ServeFiles gives access to this computer's files over SFTP, starting in the
+// home folder, until rw is closed.
+func ServeFiles(rw io.ReadWriteCloser) {
+	opts := []sftp.ServerOption{sftp.WindowsRootEnumeratesDrives()}
+	if home, err := os.UserHomeDir(); err == nil {
+		opts = append(opts, sftp.WithServerWorkingDirectory(slashPath(home)))
+	}
+	if srv, err := sftp.NewServer(rw, opts...); err == nil {
+		srv.Serve()
+		srv.Close()
 	}
 }
 
