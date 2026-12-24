@@ -167,7 +167,7 @@ func (s *Session) pumpDesktop() (bye bool) {
 
 // fromUI forwards a message of the desktop view to the host.
 func (s *Session) fromUI(msg []byte) {
-	if len(msg) == 0 || msg[0] < rdesk.MsgAck || msg[0] > rdesk.MsgPause {
+	if len(msg) == 0 || msg[0] < rdesk.MsgAck || msg[0] > rdesk.MsgScreen {
 		return
 	}
 	// Before a paste, make sure the host has what was copied here just now.

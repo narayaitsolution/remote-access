@@ -226,7 +226,7 @@ func TestDesktopStream(t *testing.T) {
 	}
 	eventually(t, "first frame", func() bool { v.mu.Lock(); defer v.mu.Unlock(); return v.n > 0 })
 	v.mu.Lock()
-	if v.lvl > startLevel {
+	if v.lvl != startLevel {
 		t.Errorf("first frame at level %d", v.lvl)
 	}
 	v.mu.Unlock()
@@ -628,5 +628,83 @@ func TestAdaptsToSlowLink(t *testing.T) {
 	}
 	if slowMs > 700 {
 		t.Errorf("response of %d ms on the slow link", slowMs)
+	}
+}
+
+// sizeScreen can change its resolution to a few sizes.
+type sizeScreen struct {
+	*fakeScreen
+	restored atomic.Int32
+}
+
+func (s *sizeScreen) set(w, h int) {
+	s.mu.Lock()
+	s.w, s.h, s.pix = w, h, make([]byte, w*h*4)
+	s.mu.Unlock()
+}
+
+func (s *sizeScreen) Resize(d Display, w, h int) (func(), error) {
+	if w != 1280 && w != 800 {
+		return nil, errNoMode
+	}
+	s.set(w, h)
+	return func() { s.restored.Add(1); s.set(d.W, d.H) }, nil
+}
+
+// The host takes over the size of the viewer's screen and gives it back.
+func TestResolutionFollowsViewer(t *testing.T) {
+	old := restoreAfter
+	restoreAfter = 700 * time.Millisecond
+	defer func() { restoreAfter = old }()
+	scr := &sizeScreen{fakeScreen: newFakeScreen(1024, 768)}
+	h := startTestHost(t, scr, nil)
+	size := func(v *testViewer, w int) func() bool {
+		return func() bool { v.mu.Lock(); defer v.mu.Unlock(); return v.img != nil && v.img.Rect.Dx() == w }
+	}
+	ask := func(v *testViewer, w, h int) {
+		v.conn.Write(MsgScreen, []byte{byte(w >> 8), byte(w), byte(h >> 8), byte(h)})
+	}
+	v := connectViewer(t, h, 0)
+	eventually(t, "own size", size(v, 1024))
+	ask(v, 1280, 720)
+	eventually(t, "viewer's size", size(v, 1280))
+	v2 := connectViewer(t, h, 0)
+	ask(v2, 800, 600)
+	eventually(t, "second viewer", size(v2, 1280))
+	time.Sleep(200 * time.Millisecond)
+	if !size(v2, 1280)() {
+		t.Error("the second viewer changed the resolution")
+	}
+	// Unsupported: back to the computer's own size.
+	ask(v, 3000, 2000)
+	eventually(t, "fallback", size(v, 1024))
+	ask(v, 1280, 720)
+	eventually(t, "again", size(v, 1280))
+
+	// A short interruption keeps the size, a longer absence restores it.
+	n := scr.restored.Load()
+	drop := func() {
+		h.mu.Lock()
+		for c := range h.conns {
+			c.Close()
+		}
+		h.mu.Unlock()
+		eventually(t, "gone", func() bool { return len(h.Clients()) == 0 })
+	}
+	drop()
+	v = connectViewer(t, h, 0)
+	ask(v, 1280, 720)
+	time.Sleep(restoreAfter + 300*time.Millisecond)
+	if scr.restored.Load() != n || !size(v, 1280)() {
+		t.Error("restored although the viewer came back")
+	}
+	drop()
+	eventually(t, "restored", func() bool { ds, _ := scr.Displays(); return ds[0].W == 1024 })
+	v = connectViewer(t, h, 0)
+	ask(v, 800, 600)
+	eventually(t, "third size", size(v, 800))
+	h.Close()
+	if ds, _ := scr.Displays(); ds[0].W != 1024 {
+		t.Error("not restored when hosting stopped")
 	}
 }

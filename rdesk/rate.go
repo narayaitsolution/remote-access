@@ -2,8 +2,8 @@ package rdesk
 
 import "time"
 
-// rate picks the picture quality. Response time comes first: it starts low,
-// goes up one step at a time only while frames arrive quickly, and goes down at
+// rate picks the picture quality. Response time comes first: it starts in the
+// middle, goes up one step at a time only while frames arrive quickly, and goes down at
 // once when they do not. Frames are timed from capture until the viewer has
 // drawn them, so a slow network and a slow computer both count.
 type rate struct {
@@ -31,8 +31,8 @@ const (
 
 func newRate(now time.Time) *rate {
 	return &rate{level: startLevel, hold: minHold, changed: now,
-		bytesPerS: 3e6, // careful until measured
-		perTile:   [lossless + 1]float64{500, 900, 1200, 1700, 2600, 4500, 9000}}
+		bytesPerS: 6e6, // until measured: a full screen at medium quality just fits
+		perTile:   [lossless + 1]float64{900, 1050, 1250, 1700, 2600, 4500, 9000}}
 }
 
 func (r *rate) slow(d time.Duration) bool { return d > 2*r.base+120*time.Millisecond }

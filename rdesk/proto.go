@@ -36,6 +36,7 @@ const (
 	MsgInput   = 17 // JSON Input
 	MsgDisplay = 18 // one byte: display to show
 	MsgPause   = 19 // one byte: 1 = the viewer is hidden, stop sending
+	MsgScreen  = 20 // uint16 width and height of the viewer's screen: use this resolution
 )
 
 const maxMessage = 64 << 20
