@@ -71,6 +71,7 @@ func (a *App) startup(ctx context.Context) {
 		go a.watchService()
 	}
 	go a.startHostAtLaunch()
+	go refreshAutostart()
 }
 
 func (a *App) shutdown(ctx context.Context) {
@@ -691,7 +692,8 @@ func (a *App) RestartApp() error {
 	if err != nil {
 		return err
 	}
-	cmd := exec.Command(exe, os.Args[1:]...)
+	args := slices.DeleteFunc(slices.Clone(os.Args[1:]), func(s string) bool { return s == argAutostart }) // show the window
+	cmd := exec.Command(exe, args...)
 	cmd.Dir = filepath.Dir(exe)
 	if err := cmd.Start(); err != nil {
 		return err

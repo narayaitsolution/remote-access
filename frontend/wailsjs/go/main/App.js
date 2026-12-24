@@ -34,6 +34,10 @@ export function AppForFile(arg1) {
   return window['go']['main']['App']['AppForFile'](arg1);
 }
 
+export function Autostart() {
+  return window['go']['main']['App']['Autostart']();
+}
+
 export function CancelTransfer(arg1) {
   return window['go']['main']['App']['CancelTransfer'](arg1);
 }
@@ -244,6 +248,10 @@ export function SaveProfile(arg1) {
 
 export function SaveSettings(arg1) {
   return window['go']['main']['App']['SaveSettings'](arg1);
+}
+
+export function SetAutostart(arg1) {
+  return window['go']['main']['App']['SetAutostart'](arg1);
 }
 
 export function SetDesktopHost(arg1, arg2, arg3, arg4) {

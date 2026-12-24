@@ -18,13 +18,17 @@ func main() {
 		return
 	}
 	app := NewApp()
+	state := options.Maximised
+	if autostarted() {
+		state = options.Minimised
+	}
 	err := wails.Run(&options.App{
 		Title:            "Remote Terminal " + appVersion,
 		Width:            1280,
 		Height:           800,
 		MinWidth:         640,
 		MinHeight:        400,
-		WindowStartState: options.Maximised,
+		WindowStartState: state,
 		AssetServer:      &assetserver.Options{Assets: assets},
 		BackgroundColour: &options.RGBA{R: 24, G: 24, B: 27, A: 1},
 		OnStartup:        app.startup,

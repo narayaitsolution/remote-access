@@ -19,6 +19,8 @@ export function AIToolResult(arg1:string,arg2:boolean,arg3:string):Promise<void>
 
 export function AppForFile(arg1:string):Promise<string>;
 
+export function Autostart():Promise<string>;
+
 export function CancelTransfer(arg1:string):Promise<void>;
 
 export function CaptureTmux(arg1:string,arg2:number):Promise<string>;
@@ -124,6 +126,8 @@ export function SaveEditedFile(arg1:string,arg2:string,arg3:string,arg4:string,a
 export function SaveProfile(arg1:main.ProfileInput):Promise<main.ProfileView>;
 
 export function SaveSettings(arg1:main.Settings):Promise<void>;
+
+export function SetAutostart(arg1:boolean):Promise<void>;
 
 export function SetDesktopHost(arg1:boolean,arg2:string,arg3:number,arg4:boolean):Promise<void>;
 

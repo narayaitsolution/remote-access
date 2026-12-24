@@ -1,6 +1,6 @@
 // First-run environment check: lists optional programs, installs missing ones
 // with winget after one click, and offers the one-time login for AI CLIs.
-import { CheckDeps, GetVersion, InstallDep, LoginAI, MarkSetupDone, ResetSettings, RestartApp } from '../wailsjs/go/main/App';
+import { Autostart, CheckDeps, GetVersion, InstallDep, LoginAI, MarkSetupDone, ResetSettings, RestartApp, SetAutostart } from '../wailsjs/go/main/App';
 import { EventsOn } from '../wailsjs/runtime/runtime';
 import { cancelSettingsSave, hooks, refreshState, store } from './state';
 import { confirmDialog, errMsg, h, openModal, toast } from './ui';
@@ -65,12 +65,28 @@ export async function showSetup(firstRun = false, focus = '') {
   };
   render(deps);
 
+  const autostart = firstRun ? '' : await Autostart().catch(() => '');
+  const auto = h('input', { type: 'checkbox', checked: autostart === 'on', onchange: async () => {
+    try {
+      await SetAutostart(auto.checked);
+      toast(auto.checked ? t('Autostart diaktifkan') : t('Autostart dimatikan'), 'success');
+    } catch (e) {
+      auto.checked = !auto.checked;
+      toast(errMsg(e), 'error');
+    }
+  } });
+
   const missing = deps.filter(d => d.status === 'missing' && d.installable);
   const body = h('div', { class: 'form' },
     h('div', { class: 'modal-text' }, firstRun
       ? t('Selamat datang! Aplikasi memeriksa program pendukung. Fitur bawaan langsung bisa dipakai; fitur yang programnya belum ada akan nonaktif sampai dipasang.')
       : t('Status program pendukung. Yang dicentang akan dipasang otomatis memakai winget.')),
     rows, log,
+    !autostart ? null : h('div', { class: 'reset-row' },
+      h('div', { class: 'reset-text' }, h('b', {}, 'Autostart'),
+        h('small', {}, t('Buka aplikasi otomatis (minimize) setelah login ke komputer ini. Tidak menyambung ke server mana pun. Berguna jika komputer ini di-remote: setelah restart bisa di-remote lagi.')
+          + (store.os === 'linux' ? ' ' + t('Layar login Linux belum bisa di-remote; aktifkan login otomatis di Linux jika tidak ada yang login di tempat.') : ''))),
+      h('label', { class: 'dep-check' }, auto, t('Aktif'))),
     firstRun ? null : h('div', { class: 'reset-row' },
       h('div', { class: 'reset-text' }, h('b', {}, 'Keymap'),
         h('small', {}, t('Lihat dan ubah shortcut keyboard.'))),
