@@ -47,6 +47,7 @@ type App struct {
 	uiSrv uiServer  // remote desktop views
 
 	emitHook func(name string, data any) // replaces UI events in tests
+	clipHook rdesk.Clipboard             // replaces the clipboard in tests
 	unsaved  int                         // unsaved editor files
 }
 

@@ -50,7 +50,7 @@ func (c clipboard) Seq() uint32 { return rdesk.ClipboardSeq() }
 
 func (a *App) clipboard() rdesk.Clipboard {
 	if a.ctx == nil { // tests
-		return nil
+		return a.clipHook
 	}
 	return clipboard{a}
 }
