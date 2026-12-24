@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -328,4 +329,59 @@ func TestLoginScreenSwitch(t *testing.T) {
 	svc.fail = nil
 	check("back", a.SetDesktopHost(true, "", port, false), true, false)
 	check("off", a.SetDesktopHost(false, "", port, false), false, false)
+}
+
+type memClip struct {
+	mu  sync.Mutex
+	s   string
+	seq uint32
+}
+
+func (c *memClip) Get() (string, error) { c.mu.Lock(); defer c.mu.Unlock(); return c.s, nil }
+func (c *memClip) Seq() uint32          { c.mu.Lock(); defer c.mu.Unlock(); return c.seq }
+func (c *memClip) Set(s string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.s, c.seq = s, c.seq+1
+	return nil
+}
+
+// Copy and paste through two whole apps.
+func TestRemoteDesktopClipboard(t *testing.T) {
+	hc, vc := &memClip{s: "lama di host", seq: 5}, &memClip{s: "sebelum terhubung", seq: 9}
+	host, view := desktopTestApp(t), desktopTestApp(t)
+	host.host.plat, host.clipHook, view.clipHook = &stillScreen{}, hc, vc
+	t.Cleanup(func() { view.shutdown(nil); host.shutdown(nil) })
+	port := freePort(t)
+	if err := host.SetDesktopHost(true, "rahasia-123", port, false); err != nil {
+		t.Fatal(err)
+	}
+	view.emitHook = func(_ string, data any) {
+		if p, ok := data.(hostKeyPrompt); ok {
+			go view.HostKeyAnswer(p.ReqID, true)
+		}
+	}
+	p, err := view.SaveProfile(ProfileInput{Type: "desktop", Host: "127.0.0.1", Port: port})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := view.Connect(p.ID, "rahasia-123", false, 80, 24)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := view.DesktopEvents(id); err != nil {
+		t.Fatal(err)
+	}
+	has := func(c *memClip, want string) func() bool { return func() bool { s, _ := c.Get(); return s == want } }
+	waitFor(t, "text copied before connecting", has(hc, "sebelum terhubung"))
+	for i := range 3 {
+		vc.Set(fmt.Sprint("dari master ", i))
+		waitFor(t, "master to remote", has(hc, fmt.Sprint("dari master ", i)))
+		hc.Set(fmt.Sprint("dari remote ", i))
+		waitFor(t, "remote to master", has(vc, fmt.Sprint("dari remote ", i)))
+	}
+	// Copied and pasted at once: the text must be there before the key.
+	vc.Set("cepat")
+	view.DesktopSend(id, base64.StdEncoding.EncodeToString(append([]byte{rdesk.MsgInput}, `{"t":"k","c":"KeyV","d":true}`...)))
+	waitFor(t, "quick paste", has(hc, "cepat"))
 }
