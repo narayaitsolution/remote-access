@@ -255,7 +255,7 @@ func (f *fakeService) Install(s serviceSetup) error {
 	f.busy = f.busy || f.portInUse()
 	if f.fail == nil {
 		f.setup = &s
-		f.info = serviceInfo{Version: appVersion, Running: true, Port: s.Port, Clients: []rdesk.Client{{ID: "v1"}}}
+		f.info = serviceInfo{Version: appVersion, Build: buildID(), Running: true, Port: s.Port, Clients: []rdesk.Client{{ID: "v1"}}}
 	}
 	return f.fail
 }
@@ -306,8 +306,8 @@ func TestLoginScreenSwitch(t *testing.T) {
 	if svc.installs != n {
 		t.Fatal("asked for administrator rights without a change")
 	}
-	svc.info.Version = "15.0"
-	if a.DesktopHostInfo().ServiceOld != "15.0" {
+	svc.info.Build = "other" // same version, other program file
+	if a.DesktopHostInfo().ServiceOld != appVersion {
 		t.Fatal("old service not reported")
 	}
 	check("update", a.SetDesktopHost(true, "", port, true), false, true)

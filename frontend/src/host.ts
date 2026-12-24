@@ -41,7 +41,7 @@ export async function showHost() {
     pass.placeholder = info.hasPassword ? t('(tersimpan — kosongkan agar tidak berubah)') : t('minimal 8 karakter');
     status.replaceChildren();
     if (info.publicNetwork) status.append(h('div', { class: 'form-error' }, t('Jaringan ini berstatus Public di Windows, sehingga firewall memblokir koneksi ke service. Ubah ke Private di Settings → Network & Internet → Properties.')));
-    if (info.serviceOld && info.serviceOld !== '?') status.append(h('div', { class: 'form-error' }, t('Service layar login masih versi {0}. Klik Terapkan untuk memperbaruinya.', info.serviceOld)));
+    if (info.serviceOld && info.serviceOld !== '?') status.append(h('div', { class: 'form-error' }, t('Service layar login (versi {0}) berbeda dari aplikasi ini. Klik Terapkan untuk memperbaruinya.', info.serviceOld)));
     if (!info.running) { if (info.error) status.append(h('div', { class: 'form-error' }, info.error)); return; }
     const addr = info.addrs.map(a => a + (info.port === 47620 ? '' : ':' + info.port));
     status.append(
