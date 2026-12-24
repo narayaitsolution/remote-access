@@ -333,13 +333,24 @@ func TestLoginScreenService(t *testing.T) {
 	}
 	time.Sleep(3 * time.Second)
 	t.Log("colours on the lock screen:", v.save(t, "2-locked"))
+	locked := v.picture()
 	press("Space") // from the lock picture to the password box
 	time.Sleep(3 * time.Second)
+	v.save(t, "3-password-box")
+	box := v.picture()
+	if differs(locked, box) < 1000 {
+		t.Error("the lock screen did not react to a key")
+	}
 	press("KeyA")
 	press("KeyB")
 	press("KeyC")
 	time.Sleep(2 * time.Second)
-	got := v.save(t, "3-password")
+	got := v.save(t, "4-typed")
+	if n := differs(box, v.picture()); n == 0 {
+		t.Error("typing changed nothing")
+	} else {
+		t.Log("pixels changed by typing:", n)
+	}
 	v.mu.Lock()
 	t.Logf("frames after locking: %d, notices %q, colours %d", v.frames-n, v.notices, got)
 	if v.frames <= n || got < 10 {
@@ -367,6 +378,25 @@ func TestLoginScreenService(t *testing.T) {
 		c.Close()
 		t.Error("still listening")
 	}
+}
+
+func (v *testViewer) picture() []byte {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return bytes.Clone(v.img.Pix)
+}
+
+// differs counts clearly different pixels; compression alone changes little.
+func differs(a, b []byte) (n int) {
+	if len(a) != len(b) {
+		return max(len(a), len(b))
+	}
+	for i := 0; i < len(a); i += 4 {
+		if d := int(a[i+1]) - int(b[i+1]); d > 40 || d < -40 {
+			n++
+		}
+	}
+	return n
 }
 
 func slow(t *testing.T, what string, ok func() bool) {
