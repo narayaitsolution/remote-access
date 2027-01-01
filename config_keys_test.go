@@ -1,6 +1,11 @@
 package main
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
 
 func TestMigrateKeys(t *testing.T) {
 	s := Settings{Keys: map[string]string{
@@ -20,5 +25,48 @@ func TestMigrateKeys(t *testing.T) {
 	migrateKeys(&s)
 	if s.Keys["split_vertical"] != "Ctrl+Shift+E" {
 		t.Fatalf("second migration changed a user key: %v", s.Keys)
+	}
+}
+
+func TestMigrateEditorKeys(t *testing.T) {
+	s := Settings{KeysVersion: 1, Keys: map[string]string{
+		"fullscreen":     "Ctrl+O",
+		"editor_save_as": "Alt+S",
+	}}
+	migrateKeys(&s)
+	for _, k := range editorKeys {
+		want := defaultKeys()[k]
+		switch k {
+		case "editor_open":
+			want = ""
+		case "editor_save_as":
+			want = "Alt+S"
+		}
+		if s.Keys[k] != want {
+			t.Errorf("%s = %q, want %q", k, s.Keys[k], want)
+		}
+	}
+	if s.Keys["fullscreen"] != "Ctrl+O" {
+		t.Fatal("custom key lost")
+	}
+}
+
+func TestLoadEditorSettings(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "settings.toml")
+	data := "[settings]\nkeys_version = 1\nrecent_files = [" + strings.Repeat(`"file",`, 20) + "]\n" +
+		"[settings.keys]\nfullscreen = 'Ctrl+Shift+F'\neditor_save_as = 'Alt+S'\n"
+	if err := os.WriteFile(p, []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := loadConfig(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := cfg.Settings.Keys
+	if keys["fullscreen"] != "Ctrl+Shift+F" || keys["find_in_files"] != "" || keys["editor_save_as"] != "Alt+S" || keys["editor_open"] != "Ctrl+O" {
+		t.Fatalf("loaded keys = %v", keys)
+	}
+	if len(cfg.Settings.RecentFiles) != 15 {
+		t.Fatalf("recent files = %d", len(cfg.Settings.RecentFiles))
 	}
 }

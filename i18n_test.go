@@ -8,23 +8,32 @@ import (
 	"testing"
 )
 
-// Every t('…') text in the UI must have an English translation in i18n-en.ts.
+// Every t('…') text in the UI must have an English translation.
 func TestUITextsHaveEnglish(t *testing.T) {
-	en, err := os.ReadFile(filepath.Join("frontend", "src", "i18n-en.ts"))
+	translations, err := filepath.Glob(filepath.Join("frontend", "src", "i18n-en*.ts"))
 	if err != nil {
 		t.Fatal(err)
+	}
+	var english strings.Builder
+	for _, f := range translations {
+		src, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		english.WriteByte('\n')
+		english.Write(src)
 	}
 	call := regexp.MustCompile(`\bt(?:In)?\((?:[a-z]+, )?'((?:[^'\\n]|\.)*)'`)
 	files, _ := filepath.Glob(filepath.Join("frontend", "src", "*.ts"))
 	n := 0
 	for _, f := range files {
-		if strings.HasSuffix(f, "i18n-en.ts") {
+		if strings.HasPrefix(filepath.Base(f), "i18n-en") {
 			continue
 		}
 		src, _ := os.ReadFile(f)
 		for _, m := range call.FindAllStringSubmatch(string(src), -1) {
 			n++
-			if !strings.Contains(string(en), "\n  '"+m[1]+"': ") {
+			if !strings.Contains(english.String(), "\n  '"+m[1]+"': ") {
 				t.Errorf("%s: no English text for '%s'", filepath.Base(f), m[1])
 			}
 		}

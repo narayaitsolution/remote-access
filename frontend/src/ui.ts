@@ -33,15 +33,23 @@ export function openModal(title: string, body: HTMLElement, buttons: ModalButton
   return new Promise(resolve => {
     const prevFocus = document.activeElement as HTMLElement | null;
     modalDepth++;
+    let closed = false;
+    let validating = false;
     const close = (v: string | null) => {
+      if (closed) return;
+      closed = true;
       modalDepth--;
       overlay.remove();
       prevFocus?.focus?.();
       resolve(v);
     };
     const click = async (b: ModalButton) => {
-      if (validate && !(await validate(b.value))) return;
-      close(b.value);
+      if (closed || validating) return;
+      validating = true;
+      try {
+        if (validate && !(await validate(b.value))) return;
+        close(b.value);
+      } finally { validating = false; }
     };
     const btnRow = h('div', { class: 'modal-buttons' },
       ...buttons.map(b => h('button', {
@@ -95,28 +103,58 @@ export async function confirmDialog(title: string, message: string, okLabel = 'O
 export interface MenuItem { label?: string; icon?: string; action?: () => void; disabled?: boolean; sep?: boolean; hint?: string }
 
 let openMenu: HTMLElement | null = null;
-export function closeMenu() { openMenu?.remove(); openMenu = null; }
+let menuTrigger: HTMLButtonElement | undefined;
 
-export function contextMenu(x: number, y: number, items: MenuItem[]) {
+export function closeMenu() {
+  const restoreFocus = openMenu?.contains(document.activeElement);
+  openMenu?.remove();
+  openMenu = null;
+  menuTrigger?.setAttribute('aria-expanded', 'false');
+  if (restoreFocus && menuTrigger?.isConnected) menuTrigger.focus();
+  menuTrigger = undefined;
+}
+
+export function closeContextMenuWithin(container: HTMLElement) {
+  if (menuTrigger && container.contains(menuTrigger)) closeMenu();
+}
+
+export function contextMenu(x: number, y: number, items: MenuItem[], keyboard = false, trigger?: HTMLButtonElement) {
   closeMenu();
-  const menu = h('div', { class: 'ctx-menu' });
+  const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  const menu = h('div', { class: 'ctx-menu', role: 'menu' });
   for (const it of items) {
     if (it.sep) { menu.append(h('div', { class: 'ctx-sep' })); continue; }
-    const row = h('div', { class: 'ctx-item' + (it.disabled ? ' disabled' : '') },
+    const row = h('div', { class: 'ctx-item' + (it.disabled ? ' disabled' : ''), role: 'menuitem', tabindex: it.disabled ? '-1' : '0', 'aria-disabled': String(!!it.disabled) },
       h('span', { class: 'ctx-icon', html: it.icon || '' }),
       h('span', { class: 'ctx-label' }, it.label || ''),
       it.hint ? h('span', { class: 'ctx-hint' }, it.hint) : null);
     if (!it.disabled) row.addEventListener('click', () => { closeMenu(); it.action?.(); });
+    if (!it.disabled) row.addEventListener('keydown', e => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); row.click(); }
+    });
     menu.append(row);
   }
   document.body.append(menu);
   const r = menu.getBoundingClientRect();
-  menu.style.left = Math.min(x, window.innerWidth - r.width - 4) + 'px';
-  menu.style.top = Math.min(y, window.innerHeight - r.height - 4) + 'px';
+  menu.style.left = Math.max(4, Math.min(x, window.innerWidth - r.width - 4)) + 'px';
+  menu.style.top = Math.max(4, Math.min(y, window.innerHeight - r.height - 4)) + 'px';
   openMenu = menu;
+  menuTrigger = trigger;
+  trigger?.setAttribute('aria-expanded', 'true');
+  const rows = [...menu.querySelectorAll<HTMLElement>('.ctx-item:not(.disabled)')];
+  menu.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { previous?.focus(); return; }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const index = rows.indexOf(document.activeElement as HTMLElement);
+      rows[(index + (e.key === 'ArrowDown' ? 1 : -1) + rows.length) % rows.length]?.focus();
+    }
+  });
+  if (keyboard) rows[0]?.focus();
 }
 window.addEventListener('mousedown', e => {
-  if (openMenu && !openMenu.contains(e.target as Node)) closeMenu();
+  if (!openMenu || !(e.target instanceof Node)) return;
+  if (!openMenu.contains(e.target) && !menuTrigger?.contains(e.target)) closeMenu();
 }, true);
 window.addEventListener('keydown', e => { if (e.key === 'Escape') closeMenu(); }, true);
 window.addEventListener('blur', closeMenu);

@@ -17,9 +17,9 @@ export function AIStop(arg1:string):Promise<void>;
 
 export function AIToolResult(arg1:string,arg2:boolean,arg3:string):Promise<void>;
 
-export function AppForFile(arg1:string):Promise<string>;
-
 export function Autostart():Promise<string>;
+
+export function CancelFind(arg1:string):Promise<void>;
 
 export function CancelTransfer(arg1:string):Promise<void>;
 
@@ -57,9 +57,15 @@ export function DownloadUpdate(arg1:string):Promise<string>;
 
 export function EditLocally(arg1:string,arg2:string):Promise<main.LocalEdit>;
 
+export function FileExists(arg1:string,arg2:string):Promise<boolean>;
+
 export function FileIcons(arg1:Array<string>):Promise<Record<string, string>>;
 
 export function FindDesktops():Promise<Array<rdesk.Found>>;
+
+export function FindInFiles(arg1:string,arg2:main.FindQuery):Promise<main.FindResult>;
+
+export function FinishLocalEdit(arg1:string):Promise<void>;
 
 export function GetAppLocation():Promise<main.AppLocation>;
 
@@ -85,7 +91,17 @@ export function ListAIProviders():Promise<Array<main.AIProviderView>>;
 
 export function ListDir(arg1:string,arg2:string):Promise<main.DirListing>;
 
+export function ListLocalEdits():Promise<Array<main.LocalEdit>>;
+
 export function ListMACs():Promise<Array<string>>;
+
+export function LoadEditorBackup():Promise<string>;
+
+export function LocalFileKind(arg1:string):Promise<string>;
+
+export function LocalPath(arg1:string):Promise<string>;
+
+export function LocalPlaces():Promise<Array<main.LocalPlace>>;
 
 export function LoginAI(arg1:string):Promise<void>;
 
@@ -97,9 +113,21 @@ export function MoveProfile(arg1:string,arg2:number):Promise<void>;
 
 export function OpenFileForEdit(arg1:string,arg2:string):Promise<main.EditFile>;
 
+export function OpenFileWithEncoding(arg1:string,arg2:string,arg3:string):Promise<main.EditFile>;
+
+export function OpenLocalFile(arg1:string,arg2:boolean):Promise<void>;
+
 export function OpenLocalFolder(arg1:string):Promise<void>;
 
+export function OwnsEditorBackup():Promise<boolean>;
+
+export function PickFolder():Promise<string>;
+
 export function PickKeyFile():Promise<string>;
+
+export function PickOpenFiles():Promise<Array<string>>;
+
+export function PickSaveFile(arg1:string):Promise<string>;
 
 export function ReadFileBase64(arg1:string,arg2:string):Promise<string>;
 
@@ -111,9 +139,13 @@ export function Remove(arg1:string,arg2:Array<string>):Promise<void>;
 
 export function Rename(arg1:string,arg2:string,arg3:string):Promise<void>;
 
+export function ReopenLocalEdit(arg1:string):Promise<void>;
+
 export function ResetSettings():Promise<void>;
 
 export function Resize(arg1:string,arg2:number,arg3:number):Promise<void>;
+
+export function ResolveLocalEdit(arg1:string,arg2:string):Promise<void>;
 
 export function RestartApp():Promise<void>;
 
@@ -121,7 +153,9 @@ export function RunHidden(arg1:string,arg2:string,arg3:number):Promise<string>;
 
 export function SaveAIProvider(arg1:main.AIProviderInput):Promise<main.AIProviderView>;
 
-export function SaveEditedFile(arg1:string,arg2:string,arg3:string,arg4:string,arg5:boolean):Promise<string>;
+export function SaveEditedFile(arg1:string,arg2:string,arg3:string,arg4:string,arg5:string,arg6:boolean):Promise<string>;
+
+export function SaveEditorBackup(arg1:string):Promise<void>;
 
 export function SaveProfile(arg1:main.ProfileInput):Promise<main.ProfileView>;
 
@@ -133,7 +167,7 @@ export function SetDesktopHost(arg1:boolean,arg2:string,arg3:number,arg4:boolean
 
 export function SetUnsavedCount(arg1:number):Promise<void>;
 
-export function StopLocalEdit(arg1:string):Promise<void>;
+export function StartupFiles():Promise<Array<string>>;
 
 export function TestAIProvider(arg1:main.AIProviderInput):Promise<Array<string>>;
 

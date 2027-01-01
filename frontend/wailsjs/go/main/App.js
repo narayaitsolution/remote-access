@@ -30,12 +30,12 @@ export function AIToolResult(arg1, arg2, arg3) {
   return window['go']['main']['App']['AIToolResult'](arg1, arg2, arg3);
 }
 
-export function AppForFile(arg1) {
-  return window['go']['main']['App']['AppForFile'](arg1);
-}
-
 export function Autostart() {
   return window['go']['main']['App']['Autostart']();
+}
+
+export function CancelFind(arg1) {
+  return window['go']['main']['App']['CancelFind'](arg1);
 }
 
 export function CancelTransfer(arg1) {
@@ -110,12 +110,24 @@ export function EditLocally(arg1, arg2) {
   return window['go']['main']['App']['EditLocally'](arg1, arg2);
 }
 
+export function FileExists(arg1, arg2) {
+  return window['go']['main']['App']['FileExists'](arg1, arg2);
+}
+
 export function FileIcons(arg1) {
   return window['go']['main']['App']['FileIcons'](arg1);
 }
 
 export function FindDesktops() {
   return window['go']['main']['App']['FindDesktops']();
+}
+
+export function FindInFiles(arg1, arg2) {
+  return window['go']['main']['App']['FindInFiles'](arg1, arg2);
+}
+
+export function FinishLocalEdit(arg1) {
+  return window['go']['main']['App']['FinishLocalEdit'](arg1);
 }
 
 export function GetAppLocation() {
@@ -166,8 +178,28 @@ export function ListDir(arg1, arg2) {
   return window['go']['main']['App']['ListDir'](arg1, arg2);
 }
 
+export function ListLocalEdits() {
+  return window['go']['main']['App']['ListLocalEdits']();
+}
+
 export function ListMACs() {
   return window['go']['main']['App']['ListMACs']();
+}
+
+export function LoadEditorBackup() {
+  return window['go']['main']['App']['LoadEditorBackup']();
+}
+
+export function LocalFileKind(arg1) {
+  return window['go']['main']['App']['LocalFileKind'](arg1);
+}
+
+export function LocalPath(arg1) {
+  return window['go']['main']['App']['LocalPath'](arg1);
+}
+
+export function LocalPlaces() {
+  return window['go']['main']['App']['LocalPlaces']();
 }
 
 export function LoginAI(arg1) {
@@ -190,12 +222,36 @@ export function OpenFileForEdit(arg1, arg2) {
   return window['go']['main']['App']['OpenFileForEdit'](arg1, arg2);
 }
 
+export function OpenFileWithEncoding(arg1, arg2, arg3) {
+  return window['go']['main']['App']['OpenFileWithEncoding'](arg1, arg2, arg3);
+}
+
+export function OpenLocalFile(arg1, arg2) {
+  return window['go']['main']['App']['OpenLocalFile'](arg1, arg2);
+}
+
 export function OpenLocalFolder(arg1) {
   return window['go']['main']['App']['OpenLocalFolder'](arg1);
 }
 
+export function OwnsEditorBackup() {
+  return window['go']['main']['App']['OwnsEditorBackup']();
+}
+
+export function PickFolder() {
+  return window['go']['main']['App']['PickFolder']();
+}
+
 export function PickKeyFile() {
   return window['go']['main']['App']['PickKeyFile']();
+}
+
+export function PickOpenFiles() {
+  return window['go']['main']['App']['PickOpenFiles']();
+}
+
+export function PickSaveFile(arg1) {
+  return window['go']['main']['App']['PickSaveFile'](arg1);
 }
 
 export function ReadFileBase64(arg1, arg2) {
@@ -218,12 +274,20 @@ export function Rename(arg1, arg2, arg3) {
   return window['go']['main']['App']['Rename'](arg1, arg2, arg3);
 }
 
+export function ReopenLocalEdit(arg1) {
+  return window['go']['main']['App']['ReopenLocalEdit'](arg1);
+}
+
 export function ResetSettings() {
   return window['go']['main']['App']['ResetSettings']();
 }
 
 export function Resize(arg1, arg2, arg3) {
   return window['go']['main']['App']['Resize'](arg1, arg2, arg3);
+}
+
+export function ResolveLocalEdit(arg1, arg2) {
+  return window['go']['main']['App']['ResolveLocalEdit'](arg1, arg2);
 }
 
 export function RestartApp() {
@@ -238,8 +302,12 @@ export function SaveAIProvider(arg1) {
   return window['go']['main']['App']['SaveAIProvider'](arg1);
 }
 
-export function SaveEditedFile(arg1, arg2, arg3, arg4, arg5) {
-  return window['go']['main']['App']['SaveEditedFile'](arg1, arg2, arg3, arg4, arg5);
+export function SaveEditedFile(arg1, arg2, arg3, arg4, arg5, arg6) {
+  return window['go']['main']['App']['SaveEditedFile'](arg1, arg2, arg3, arg4, arg5, arg6);
+}
+
+export function SaveEditorBackup(arg1) {
+  return window['go']['main']['App']['SaveEditorBackup'](arg1);
 }
 
 export function SaveProfile(arg1) {
@@ -262,8 +330,8 @@ export function SetUnsavedCount(arg1) {
   return window['go']['main']['App']['SetUnsavedCount'](arg1);
 }
 
-export function StopLocalEdit(arg1) {
-  return window['go']['main']['App']['StopLocalEdit'](arg1);
+export function StartupFiles() {
+  return window['go']['main']['App']['StartupFiles']();
 }
 
 export function TestAIProvider(arg1) {

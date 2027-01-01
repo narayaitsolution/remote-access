@@ -16,6 +16,9 @@ const configFileName = "config.toml"
 
 // Settings are global application settings stored in [settings].
 type Settings struct {
+	EditorMinimap    bool              `toml:"editor_minimap" json:"editorMinimap"`
+	EditorWhitespace bool              `toml:"editor_whitespace" json:"editorWhitespace"`
+	RecentFiles      []string          `toml:"recent_files" json:"recentFiles"`
 	FontFamily       string            `toml:"font_family" json:"fontFamily"`
 	FontSize         int               `toml:"font_size" json:"fontSize"`
 	Scrollback       int               `toml:"scrollback" json:"scrollback"`
@@ -110,58 +113,63 @@ type Config struct {
 
 func defaultKeys() map[string]string {
 	return map[string]string{
-		"new_tab":          "Ctrl+Shift+T",
-		"split_vertical":   "Ctrl+Shift+W",
-		"split_horizontal": "Ctrl+Shift+E",
-		"close_pane":       "Ctrl+Shift+Q",
-		"next_tab":         "Ctrl+Tab",
-		"prev_tab":         "Ctrl+Shift+Tab",
-		"focus_left":       "Alt+Left",
-		"focus_right":      "Alt+Right",
-		"focus_up":         "Alt+Up",
-		"focus_down":       "Alt+Down",
-		"toggle_sidebar":   "Ctrl+Shift+B",
-		"copy":             "Ctrl+Shift+C",
-		"paste":            "Ctrl+Shift+V",
-		"fullscreen":       "F11",
-		"toggle_ai":        "Ctrl+Shift+A",
-		"tab_1":            "Ctrl+1",
-		"tab_2":            "Ctrl+2",
-		"tab_3":            "Ctrl+3",
-		"tab_4":            "Ctrl+4",
-		"tab_5":            "Ctrl+5",
-		"tab_6":            "Ctrl+6",
-		"tab_7":            "Ctrl+7",
-		"tab_8":            "Ctrl+8",
-		"tab_9":            "Ctrl+9",
-		"zoom_reset":       "Ctrl+0",
-		"paste_alt":        "Shift+Insert",
-		"editor_save":      "Ctrl+S",
-		"editor_wrap":      "Alt+Z",
-		"editor_language":  "Ctrl+K M",
-		"editor_suggest":   "Alt+\\",
-		"server_new":       "Ctrl+N",
-		"server_edit":      "Ctrl+E",
-		"server_delete":    "Delete",
-		"file_up":          "Backspace",
-		"file_rename":      "F2",
-		"file_delete":      "Delete",
-		"file_refresh":     "F5",
-		"file_select_all":  "Ctrl+A",
+		"new_tab":              "Ctrl+Shift+T",
+		"split_vertical":       "Ctrl+Shift+W",
+		"split_horizontal":     "Ctrl+Shift+E",
+		"close_pane":           "Ctrl+Shift+Q",
+		"next_tab":             "Ctrl+Tab",
+		"prev_tab":             "Ctrl+Shift+Tab",
+		"focus_left":           "Alt+Left",
+		"focus_right":          "Alt+Right",
+		"focus_up":             "Alt+Up",
+		"focus_down":           "Alt+Down",
+		"toggle_sidebar":       "Ctrl+Shift+B",
+		"copy":                 "Ctrl+Shift+C",
+		"paste":                "Ctrl+Shift+V",
+		"fullscreen":           "F11",
+		"toggle_ai":            "Ctrl+Shift+A",
+		"tab_1":                "Ctrl+1",
+		"tab_2":                "Ctrl+2",
+		"tab_3":                "Ctrl+3",
+		"tab_4":                "Ctrl+4",
+		"tab_5":                "Ctrl+5",
+		"tab_6":                "Ctrl+6",
+		"tab_7":                "Ctrl+7",
+		"tab_8":                "Ctrl+8",
+		"tab_9":                "Ctrl+9",
+		"zoom_reset":           "Ctrl+0",
+		"paste_alt":            "Shift+Insert",
+		"editor_save":          "Ctrl+S",
+		"editor_new":           "Ctrl+N",
+		"editor_open":          "Ctrl+O",
+		"editor_save_as":       "Ctrl+Alt+S",
+		"editor_save_all":      "Ctrl+Shift+S",
+		"find_in_files":        "Ctrl+Shift+F",
+		"editor_bookmark":      "Ctrl+F2",
+		"editor_bookmark_next": "F2",
+		"editor_bookmark_prev": "Shift+F2",
+		"editor_wrap":          "Alt+Z",
+		"editor_language":      "Ctrl+K M",
+		"editor_suggest":       "Alt+\\",
+		"server_new":           "Ctrl+N",
+		"server_edit":          "Ctrl+E",
+		"server_delete":        "Delete",
+		"file_up":              "Backspace",
+		"file_rename":          "F2",
+		"file_delete":          "Delete",
+		"file_refresh":         "F5",
+		"file_select_all":      "Ctrl+A",
 	}
 }
 
-// keysVersion is the current default shortcut layout. Version 1 (v11.2) moved
-// split vertical to Ctrl+Shift+W, split horizontal to Ctrl+Shift+E and close
-// to Ctrl+Shift+Q.
-const keysVersion = 1
+const keysVersion = 2
+
+var editorKeys = []string{"editor_new", "editor_open", "editor_save_as", "editor_save_all",
+	"find_in_files", "editor_bookmark", "editor_bookmark_next", "editor_bookmark_prev"}
 
 // migrateKeys moves shortcuts still on an older default to the new one, once;
 // shortcuts the user changed themselves are left alone.
 func migrateKeys(s *Settings) {
-	if s.KeysVersion >= keysVersion {
-		return
-	}
 	old := map[string]string{
 		"split_vertical":   "Ctrl+Shift+E",
 		"split_horizontal": "Ctrl+Shift+O",
@@ -169,11 +177,37 @@ func migrateKeys(s *Settings) {
 	}
 	def := defaultKeys()
 	for k, v := range old {
-		if strings.EqualFold(s.Keys[k], v) {
+		if s.KeysVersion < 1 && strings.EqualFold(s.Keys[k], v) {
 			s.Keys[k] = def[k]
 		}
 	}
+	if s.Keys == nil {
+		s.Keys = map[string]string{}
+	}
+	for _, k := range editorKeys {
+		if _, ok := s.Keys[k]; ok {
+			continue
+		}
+		v := def[k]
+		for _, existing := range s.Keys {
+			if strings.EqualFold(existing, v) {
+				v = ""
+				break
+			}
+		}
+		s.Keys[k] = v
+	}
 	s.KeysVersion = keysVersion
+}
+
+func trimRecentFiles(s *Settings) {
+	const maxRecentFiles = 15
+	if s.RecentFiles == nil {
+		s.RecentFiles = []string{}
+	}
+	if len(s.RecentFiles) > maxRecentFiles {
+		s.RecentFiles = s.RecentFiles[:maxRecentFiles]
+	}
 }
 
 func defaultConfig() Config {
@@ -191,6 +225,7 @@ func defaultConfig() Config {
 		AIProvider:       "claude",
 		AIModels:         map[string]string{},
 		EditorTabSize:    4,
+		RecentFiles:      []string{},
 		Keys:             defaultKeys(),
 		KeysVersion:      keysVersion,
 	}}
@@ -232,6 +267,8 @@ func loadConfig(path string) (Config, error) {
 	if err != nil {
 		return cfg, err
 	}
+	cfg.Settings.Keys = nil
+	cfg.Settings.KeysVersion = 0
 	if _, err := toml.Decode(string(data), &cfg); err != nil {
 		return defaultConfig(), fmt.Errorf(L("config.toml tidak valid: %w", "config.toml is invalid: %w"), err)
 	}
@@ -242,12 +279,13 @@ func loadConfig(path string) (Config, error) {
 	if cfg.Settings.Keys == nil {
 		cfg.Settings.Keys = map[string]string{}
 	}
+	migrateKeys(&cfg.Settings)
 	for k, v := range defaultKeys() {
 		if _, ok := cfg.Settings.Keys[k]; !ok {
 			cfg.Settings.Keys[k] = v
 		}
 	}
-	migrateKeys(&cfg.Settings)
+	trimRecentFiles(&cfg.Settings)
 	for i := range cfg.Profiles {
 		if cfg.Profiles[i].ID == "" {
 			cfg.Profiles[i].ID = newID()

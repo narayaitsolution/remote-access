@@ -1,0 +1,216 @@
+import { ClipboardSetText } from '../wailsjs/runtime/runtime';
+import { docT, documentMenu, type DocRef, type OpenDocument } from './aidocuments';
+import { diffLines, fenceSpans, parseFences, type QuickAction } from './docai';
+import type { EditorView } from './editor';
+import { t } from './i18n';
+import { hooks } from './state';
+import { errMsg, esc, h, toast } from './ui';
+
+interface PendingResult {
+  doc: DocRef;
+  action: QuickAction;
+}
+
+export interface TextResult {
+  kind: 'text';
+  text: string;
+  pending?: PendingResult;
+  previewOpen?: boolean;
+  appliedPreview?: { before: string; after: string };
+}
+
+interface ResultView {
+  activeDocument: () => OpenDocument | null;
+  busy: boolean;
+  render: () => void;
+}
+
+const DIFF_PREFIX = { same: '  ', add: '+ ', remove: '− ' };
+
+export function attachQuickResult(items: (TextResult | { kind: 'user' | 'note' | 'tool' })[], doc: DocRef, action: QuickAction) {
+  if (action === 'review' || action === 'summarize' || action === 'explain') return;
+  for (let index = items.length - 1; index >= 0; index--) {
+    const item = items[index];
+    if (item.kind === 'user') return;
+    if (item.kind !== 'text' || parseFences(item.text).length !== 1) continue;
+    item.pending = { doc, action };
+    item.previewOpen = true;
+    return;
+  }
+}
+
+function markdownProse(text: string): string {
+  return esc(text)
+    .replace(/`([^`\n]+)`/g, '<code>$1</code>')
+    .replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>')
+    .replace(/^#{1,6} (.+)$/gm, '<b>$1</b>')
+    .replace(/^\s*[-*] (.+)$/gm, '• $1')
+    .replace(/\n/g, '<br>');
+}
+
+export function markdown(src: string): string {
+  let html = '';
+  let offset = 0;
+  for (const block of fenceSpans(src)) {
+    html += markdownProse(src.slice(offset, block.start));
+    html += `<pre class="ai-code">${esc(block.text)}</pre>`;
+    offset = block.end;
+  }
+  return html + markdownProse(src.slice(offset));
+}
+
+function insertLabel(editor: EditorView): string {
+  return editor.selectionInfo() ? docT('Ganti seleksi') : docT('Sisipkan di kursor');
+}
+
+export function updateInsertLabels(list: HTMLElement, editor: EditorView) {
+  const label = insertLabel(editor);
+  for (const button of list.querySelectorAll<HTMLButtonElement>('.ai-insert-result')) {
+    if (button.textContent !== label) button.textContent = label;
+  }
+}
+
+function insertResult(view: ResultView, target: OpenDocument, text: string, mode: 'insert' | 'append') {
+  const current = view.activeDocument();
+  if (current?.editor !== target.editor) {
+    toast(docT('Dokumen aktif berubah; hasil tidak diterapkan'), 'error');
+    return;
+  }
+  if (mode === 'append') current.editor.appendText(text);
+  else current.editor.insertOrReplace(text);
+  toast(docT('Diterapkan di editor; belum disimpan'), 'success');
+}
+
+async function newResultDocument(text: string, source: OpenDocument | null) {
+  try {
+    await hooks.newDocument(text, undefined, source?.editor.language);
+    toast(docT('Dokumen baru dibuat; belum disimpan'), 'success');
+  } catch (error) {
+    toast(errMsg(error), 'error');
+  }
+}
+
+async function copyResult(text: string) {
+  try {
+    const copied = await ClipboardSetText(text);
+    if (copied === false) {
+      toast(docT('Gagal menyalin ke clipboard'), 'error');
+      return;
+    }
+    toast(t('Copy berhasil'), 'success');
+  } catch (error) {
+    toast(docT('Gagal menyalin ke clipboard') + ': ' + errMsg(error), 'error');
+  }
+}
+
+function renderDiff(before: string, after: string): HTMLElement {
+  const diff = diffLines(before, after);
+  if (!diff) return h('div', { class: 'muted' }, docT('Diff terlalu besar; periksa teks hasil di atas.'));
+  const box = h('div', { class: 'ai-code ai-doc-diff' });
+  for (const line of diff) {
+    box.append(h('div', { class: 'ai-doc-diff-' + line.kind }, DIFF_PREFIX[line.kind] + line.text));
+  }
+  return box;
+}
+
+export function applyDocumentResult(pending: PendingResult, editor: EditorView, text: string): void {
+  if (editor.text() !== pending.doc.original) {
+    throw new Error(docT('Dokumen berubah sejak jawaban dibuat; Terapkan dibatalkan'));
+  }
+  const continuing = pending.action === 'continue';
+  if (!pending.doc.selection) {
+    if (continuing) editor.appendText(text);
+    else editor.replaceAll(text);
+    return;
+  }
+  const offsets = pending.doc.offsets;
+  if (!offsets) throw new Error(docT('Penggantian rentang belum tersedia'));
+  editor.replaceOffsets(continuing ? offsets.end : offsets.start, offsets.end, text);
+}
+
+function applyQuickResult(view: ResultView, item: TextResult, text: string) {
+  const pending = item.pending;
+  if (!pending) return;
+  if (!item.previewOpen) {
+    item.previewOpen = true;
+    view.render();
+    return;
+  }
+  const current = view.activeDocument();
+  if (current?.editor !== pending.doc.editor) {
+    toast(docT('Dokumen asli tidak aktif; hasil tidak diterapkan'), 'error');
+    return;
+  }
+  try {
+    applyDocumentResult(pending, current.editor, text);
+  } catch (error) {
+    toast(errMsg(error), 'error');
+    return;
+  }
+  item.appliedPreview = resultPreview(pending, text);
+  item.pending = undefined;
+  toast(docT('Diterapkan di editor; belum disimpan'), 'success');
+  view.render();
+}
+
+function quickControls(view: ResultView, item: TextResult, text: string): HTMLElement {
+  return h('div', { class: 'ai-doc-result-row' },
+    h('button', { class: 'btn small primary', onclick: () => applyQuickResult(view, item, text) }, docT('Terapkan')),
+    h('button', {
+      class: 'btn small',
+      onclick: () => {
+        item.previewOpen = !item.previewOpen;
+        view.render();
+      },
+    }, item.previewOpen ? docT('Sembunyikan diff') : docT('Lihat perubahan')));
+}
+
+function blockControls(view: ResultView, target: OpenDocument | null, text: string, label: string): HTMLElement {
+  const row = h('div', { class: 'ai-doc-result-row' });
+  if (label) row.append(h('span', { class: 'muted' }, label));
+  if (target) {
+    row.append(
+      h('button', { class: 'btn small ai-insert-result', onclick: () => insertResult(view, target, text, 'insert') }, insertLabel(target.editor)),
+      h('button', { class: 'btn small', onclick: () => insertResult(view, target, text, 'append') }, docT('Tambahkan di akhir')));
+  }
+  row.append(
+    h('button', { class: 'btn small', onclick: () => newResultDocument(text, target) }, docT('Dokumen baru')),
+    h('button', { class: 'btn small', onclick: () => copyResult(text) }, docT('Salin')));
+  return row;
+}
+
+function wholeMessageMenu(view: ResultView, target: OpenDocument, text: string): HTMLElement {
+  const label = docT('Seluruh pesan');
+  return h('div', { class: 'ai-doc-result-row' }, documentMenu(label, () => [
+    { label: insertLabel(target.editor), action: () => insertResult(view, target, text, 'insert') },
+    { label: docT('Tambahkan di akhir'), action: () => insertResult(view, target, text, 'append') },
+    { label: docT('Dokumen baru'), action: () => newResultDocument(text, target) },
+    { label: docT('Salin'), action: () => copyResult(text) },
+  ], label + ' ⋯'));
+}
+
+function resultPreview(pending: PendingResult, text: string) {
+  const before = pending.doc.selection?.text ?? pending.doc.original;
+  const after = pending.action === 'continue' ? before + text : text;
+  return { before, after };
+}
+
+export function renderTextResult(item: TextResult, view: ResultView): HTMLElement {
+  const message = h('div', { class: 'ai-msg bot', html: markdown(item.text) });
+  const blocks = parseFences(item.text);
+  const target = view.activeDocument();
+  if (!blocks.length && !target) return message;
+  const box = h('div', { class: 'ai-doc-result' }, message);
+  const pending = target && !view.busy && blocks.length === 1 ? item.pending : undefined;
+  if (pending) box.append(quickControls(view, item, blocks[0].text));
+  for (const [index, block] of blocks.entries()) {
+    const label = blocks.length > 1 ? docT('Blok {0}', index + 1) : '';
+    box.append(blockControls(view, target, block.text, label));
+  }
+  if (target) box.append(wholeMessageMenu(view, target, item.text));
+  if (item.previewOpen && !view.busy) {
+    const preview = pending ? resultPreview(pending, blocks[0].text) : item.appliedPreview;
+    if (preview) box.append(renderDiff(preview.before, preview.after));
+  }
+  return box;
+}

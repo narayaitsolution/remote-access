@@ -66,8 +66,9 @@ type Session struct {
 
 	desk *desktop // remote desktop instead of a shell
 
-	sftpMu sync.Mutex
-	sftpc  *sftp.Client
+	sftpMu    sync.Mutex
+	sftpc     *sftp.Client
+	localDone <-chan struct{}
 }
 
 func newSession(app *App, prof Profile, pw string, cols, rows int) *Session {
@@ -308,11 +309,14 @@ func (s *Session) reconnectLoop() bool {
 
 // restart is used for a manual reconnect after the session ended or failed.
 func (s *Session) restart(pw string) error {
-	if pw != "" {
-		s.pw = pw
+	if s.ID == "local" {
+		return localShellError()
 	}
 	s.setState(stateConnecting, "")
 	s.mu.Lock()
+	if pw != "" {
+		s.pw = pw
+	}
 	tmux := s.tmux
 	s.mu.Unlock()
 	script := startScript(tmux, "")
@@ -393,7 +397,9 @@ func (s *Session) close() {
 		return
 	}
 	s.closed = true
-	close(s.closeCh)
+	if s.closeCh != nil {
+		close(s.closeCh)
+	}
 	client := s.client
 	s.mu.Unlock()
 	s.closeSFTP()
@@ -477,6 +483,9 @@ func (s *Session) info() (SessionInfo, error) {
 }
 
 func (s *Session) getSFTP() (*sftp.Client, error) {
+	if s.ID == "local" {
+		return s.localSFTP()
+	}
 	s.sftpMu.Lock()
 	defer s.sftpMu.Unlock()
 	if s.sftpc != nil {
@@ -511,6 +520,15 @@ func (s *Session) getSFTP() (*sftp.Client, error) {
 
 func (s *Session) closeSFTP() {
 	s.sftpMu.Lock()
+	if s.ID == "local" {
+		c := s.sftpc
+		s.sftpc = nil
+		s.sftpMu.Unlock()
+		if c != nil {
+			c.Close()
+		}
+		return
+	}
 	if s.sftpc != nil {
 		s.sftpc.Close()
 		s.sftpc = nil
@@ -553,6 +571,10 @@ func authMessage(p Profile, err error) string {
 
 // dial opens an authenticated SSH connection.
 func (a *App) dial(p Profile, pw string) (*ssh.Client, error) {
+	return a.dialContext(context.Background(), p, pw)
+}
+
+func (a *App) dialContext(ctx context.Context, p Profile, pw string) (*ssh.Client, error) {
 	addr := net.JoinHostPort(p.Host, strconv.Itoa(p.Port))
 	auths, err := authMethods(p, pw)
 	if err != nil {
@@ -561,22 +583,22 @@ func (a *App) dial(p Profile, pw string) (*ssh.Client, error) {
 	cfg := &ssh.ClientConfig{
 		User:              p.User,
 		Auth:              auths,
-		HostKeyCallback:   a.hostKeyCallback(),
+		HostKeyCallback:   a.hostKeyCallback(ctx),
 		HostKeyAlgorithms: a.knownHostAlgorithms(addr),
 		Timeout:           15 * time.Second,
 	}
 	applyMAC(cfg, p.MAC)
 	d := net.Dialer{Timeout: 15 * time.Second, KeepAlive: 15 * time.Second}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
 	conn, err := d.DialContext(ctx, "tcp", addr)
 	if err != nil {
 		return nil, err
 	}
 	// The handshake may wait on the user to accept a host key, so allow time for that.
 	conn.SetDeadline(time.Now().Add(5 * time.Minute))
+	stop := context.AfterFunc(ctx, func() { conn.Close() })
 	c, chans, reqs, err := ssh.NewClientConn(conn, addr, cfg)
 	if err != nil {
+		stop()
 		conn.Close()
 		return nil, err
 	}

@@ -18,6 +18,7 @@ export interface Settings {
   aiVisible: boolean; aiWidth: number; aiProvider: string; aiModels: Record<string, string>;
   setupDone: boolean;
   editorWordWrap: boolean; editorTabSize: number;
+  editorMinimap: boolean; editorWhitespace: boolean; recentFiles: string[];
   skipUpdate: string;
   /** '' = Windows display language, 'id' or 'en' (applied at start-up). */
   language: string;
@@ -65,7 +66,14 @@ export const hooks = {
   activePane: (): Pane | null => null,
   allPanes: (): Pane[] => [],
   enterPressed: (_p: Pane) => {},
-  openEditor: (_src: Pane, _path: string): Promise<Pane | null> => Promise.resolve(null),
+  openEditor: (_src: Pane, _path: string, _asText?: boolean): Promise<Pane | null> => Promise.resolve(null),
+  localPane: (): Pane => { throw new Error('not ready'); },
+  newDocument: (_text?: string, _name?: string, _language?: string): Promise<Pane> => Promise.reject(new Error('not ready')),
+  openExplorer: (_dir?: string): Promise<Pane> => Promise.reject(new Error('not ready')),
+  openDocuments: (): Promise<void> => Promise.resolve(),
+  openFolder: (): Promise<void> => Promise.resolve(),
+  saveAll: (): Promise<void> => Promise.resolve(),
+  editorSaved: () => {},
   /** Opens a new tab with an extra terminal to src's server (for the AI agent). */
   openAITerminal: (_src: Pane, _dir: string): Promise<Pane> => Promise.reject(new Error('not ready')),
   paneFocused: (_p: Pane) => {},
@@ -73,6 +81,7 @@ export const hooks = {
   revealPane: (_p: Pane) => {},
   paneDisposed: (_p: Pane) => {},
   toggleAI: () => {},
+  aiAction: (_action: string) => {},
   toggleFullscreen: () => {},
   filesChanged: () => {},
   showSetup: (_focus: string) => {},

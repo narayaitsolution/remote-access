@@ -1,5 +1,5 @@
 // Tabs, split panes, focus handling and keyboard shortcuts.
-import { SetUnsavedCount } from '../wailsjs/go/main/App';
+import { PickOpenFiles, PickFolder } from '../wailsjs/go/main/App';
 import { showAbout } from './about';
 import { companion, companionSettings, toggleCompanion } from './companion';
 import { WindowIsFullscreen, WindowFullscreen, WindowUnfullscreen } from '../wailsjs/runtime/runtime';
@@ -8,7 +8,11 @@ import { keyLabel, keyOf, matchKey } from './keys';
 import { Pane } from './pane';
 import { hooks, saveSettingsSoon, store } from './state';
 import type { Sidebar } from './sidebar';
-import { confirmDialog, h, isModalOpen } from './ui';
+import { confirmDialog, h, isModalOpen, toast, errMsg } from './ui';
+import { type DocumentBackup, rememberFile, fileKey, savingTargets } from './editor';
+import { hasReadOnlyViewer } from './viewers';
+import { DocumentBackupManager } from './documentbackup';
+import { findFiles } from './findfiles';
 import { showHost, watchHost } from './host';
 import { t } from './i18n';
 
@@ -35,6 +39,9 @@ class Tab {
 }
 
 export class Layout {
+  private local = new Pane(false);
+  private untitledCount = 0;
+  private backup = new DocumentBackupManager(this.local, this);
   private tabs: Tab[] = [];
   private cur!: Tab;
   private tabBar = h('div', { class: 'tabs' });
@@ -47,10 +54,16 @@ export class Layout {
   }, 'AI Companion');
 
   constructor(private sidebar: Sidebar) {
+    this.local.local = true;
+    this.local.sessionId = 'local';
+    this.local.state = 'connected';
+    this.local.title = t('Komputer ini');
+    this.local.sb = { path: '/', follow: false };
+    hooks.localPane = () => this.local;
     // Tooltips that name a shortcut are repainted when the keymap changes.
     const titles: (() => void)[] = [];
     const titled = <T extends HTMLElement>(el: T, title: () => string) => {
-      titles.push(() => { el.title = title(); });
+      titles.push(() => { el.title = title(); el.setAttribute('aria-label', el.title); });
       return el;
     };
     const btn = (icon: string, title: string, fn: () => void) =>
@@ -63,6 +76,7 @@ export class Layout {
       h('div', { class: 'topbar' },
         titled(btn(icons.sidebar, '', () => this.toggleSidebar()), () => t('Tampilkan/sembunyikan sidebar ({0})', keyLabel('toggle_sidebar'))),
         this.tabBar,
+        titled(btn(icons.file, '', () => { void this.newDocument(); }), () => t('Dokumen baru') + ' (' + keyLabel('editor_new') + ')'),
         titled(btn(icons.plus, '', () => this.newTab()), () => t('Tab baru ({0})', keyLabel('new_tab'))),
         titled(btn(icons.splitV, '', () => this.split('row')), () => t('Split vertikal ({0})', keyLabel('split_vertical'))),
         titled(btn(icons.splitH, '', () => this.split('col')), () => t('Split horizontal ({0})', keyLabel('split_horizontal'))),
@@ -85,10 +99,38 @@ export class Layout {
     const target = (p: Pane) => p.editorSrc ?? p;
     hooks.paneChanged = p => {
       this.renderTabs();
-      this.reportUnsaved();
-      if (p === this.cur?.active) { this.sidebar.bind(target(p)); hooks.paneFocused(target(p)); }
+      this.backup.reportUnsaved();
+      this.backup.schedule();
+      if (p === this.cur?.active) {
+        this.sidebar.bind(p.sidebarLocal ? this.local : target(p), this.documentFolder(p));
+        hooks.paneFocused(target(p));
+      }
     };
-    hooks.openEditor = (src, path) => this.openEditor(src, path);
+    hooks.openEditor = (src, path, asText) => this.openEditor(src, path, undefined, asText);
+    hooks.newDocument = (text, name, language) => this.newDocument(text, name, language);
+    hooks.openExplorer = dir => this.openExplorer(dir);
+    hooks.openDocuments = async () => {
+      try {
+        const paths = await PickOpenFiles() ?? [];
+        for (const path of paths) await this.openEditor(this.local, path);
+      } catch (error) {
+        toast(errMsg(error), 'error');
+      }
+    };
+    hooks.openFolder = async () => {
+      try {
+        const path = await PickFolder();
+        if (path) await this.openExplorer(path);
+      } catch (error) {
+        toast(errMsg(error), 'error');
+      }
+    };
+    hooks.saveAll = async () => {
+      for (const pane of hooks.allPanes()) {
+        if (pane.editor?.dirty) await pane.editor.save();
+      }
+    };
+    hooks.editorSaved = () => this.backup.schedule(true);
     hooks.openAITerminal = (src, dir) => this.openAITerminal(src, dir);
     hooks.revealPane = p => {
       const tab = this.tabs.find(t => t.panes().includes(p));
@@ -112,6 +154,8 @@ export class Layout {
     window.addEventListener('keydown', e => this.onKey(e), true);
     window.addEventListener('wheel', e => this.onWheel(e), { capture: true, passive: false });
     this.newTab();
+    window.addEventListener('focus', () => void this.cur.active.editor?.peekEditor?.().checkDisk());
+    void this.backup.restore();
   }
 
   // ---------- tabs ----------
@@ -131,11 +175,26 @@ export class Layout {
     this.focusPane(tab.active);
   }
 
-  /** Opens a remote file in an editor tab (or switches to it if already open). */
-  async openEditor(src: Pane, path: string): Promise<Pane | null> {
+  /** Opens a file in an editor tab or focuses its existing pane. */
+  async openEditor(src: Pane, path: string, recovery?: DocumentBackup, asText = false): Promise<Pane | null> {
+    const key = fileKey(src.sessionId, path);
+    const chooseViewer = src.local && hasReadOnlyViewer(path);
     for (const t of this.tabs) {
-      const ed = t.panes().find(p => p.editor && p.editor.path === path && p.editor.sessionId === src.sessionId);
-      if (ed) { this.focusPane(ed); return ed; }
+      const ed = t.panes().find(p => {
+        const view = p.editor;
+        if (!view || fileKey(view.sessionId, view.path) !== key) return false;
+        const editor = view.peekEditor?.();
+        return !editor?.untitled && (!chooseViewer || Boolean(editor) === (asText || Boolean(recovery)));
+      });
+      if (ed) {
+        this.focusPane(ed);
+        if (src.local && !this.backup.restoring) rememberFile(path);
+        return ed;
+      }
+    }
+    if (savingTargets.has(key)) {
+      toast(t('File ini sedang disimpan.'));
+      return null;
     }
     const pane = new Pane(false);
     const tab = new Tab(pane);
@@ -144,7 +203,45 @@ export class Layout {
     this.area.append(tab.el);
     this.renderTree(tab);
     this.selectTab(tab);
-    if (!(await pane.openEditor(src, path))) { this.closeTab(tab, true); return null; }
+    if (!(await pane.openEditor(src, path, undefined, recovery, asText))) {
+      if (this.tabs.includes(tab) && tab.panes().includes(pane)) this.closeTab(tab, true);
+      return null;
+    }
+    if (src.local && recovery) this.backup.removePending(key);
+    if (src.local && !this.backup.restoring) rememberFile(path);
+    this.backup.schedule(true);
+    return pane;
+  }
+
+  private documentPane(): Pane {
+    if (this.cur.active.state === 'picker' && this.cur.root.kind === 'leaf') return this.cur.active;
+    this.newTab();
+    return this.cur.active;
+  }
+
+  async newDocument(text = '', name?: string, language?: string): Promise<Pane> {
+    const pane = this.documentPane();
+    let title = name;
+    while (!title || hooks.allPanes().some(p => p.editor?.peekEditor?.().untitled && p.editor.fileName === title)) {
+      this.untitledCount++;
+      title = t('Tanpa judul {0}', this.untitledCount);
+    }
+    if (!await pane.openEditor(this.local, title, { text, language })) {
+      if (hooks.allPanes().includes(pane)) pane.showPicker();
+      throw new Error(t('Tidak bisa membuka {0}: {1}', title, ''));
+    }
+    this.backup.schedule(true);
+    return pane;
+  }
+
+  async openExplorer(dir = '/'): Promise<Pane> {
+    const existing = hooks.allPanes().find(p => p.explorer?.path === dir);
+    if (existing) {
+      this.focusPane(existing);
+      return existing;
+    }
+    const pane = this.cur.active.state === 'picker' ? this.cur.active : this.documentPane();
+    await pane.openExplorer(dir);
     return pane;
   }
 
@@ -167,15 +264,9 @@ export class Layout {
     return pane;
   }
 
-  private reportUnsaved() {
-    const n = this.tabs.flatMap(t => t.panes()).filter(p => p.editor?.dirty).length;
-    if (n !== this.lastUnsaved) { this.lastUnsaved = n; SetUnsavedCount(n); }
-  }
-  private lastUnsaved = 0;
-
   /** Closing by hand (× / middle click / shortcut) asks first; Enter = Yes. */
   private async askCloseTab(tab: Tab) {
-    if (tab.panes().every(p => p.state === 'picker')) return true;
+    if (tab.panes().every(p => ['picker', 'editor', 'explorer'].includes(p.state))) return true;
     return confirmDialog(t('Tutup tab'), t('Tutup tab "{0}"?', tab.active.title), t('Ya'));
   }
 
@@ -191,7 +282,8 @@ export class Layout {
     tab.panes().forEach(p => p.dispose());
     tab.el.remove();
     this.tabs.splice(i, 1);
-    this.reportUnsaved();
+    this.backup.schedule(true);
+    this.backup.reportUnsaved();
     if (this.tabs.length === 0) { this.newTab(); return; }
     if (tab === this.cur) this.selectTab(this.tabs[Math.min(i, this.tabs.length - 1)]);
     else this.renderTabs();
@@ -237,7 +329,7 @@ export class Layout {
       this.closeTab(tab, false, confirmTab);
       return;
     }
-    if (confirmTab && p.state !== 'picker' &&
+    if (confirmTab && !['picker', 'editor', 'explorer'].includes(p.state) &&
       !(await confirmDialog(t('Tutup split'), t('Tutup panel split "{0}"?', p.title), t('Ya')))) return;
     if (!(await p.canClose())) return;
     let sibling: Node | null = null;
@@ -249,6 +341,8 @@ export class Layout {
     };
     tab.root = remove(tab.root);
     p.dispose();
+    this.backup.reportUnsaved();
+    this.backup.schedule(true);
     this.renderTree(tab);
     if (tab.active === p) {
       const first = (n: Node): Pane => n.kind === 'leaf' ? n.pane : first(n.a);
@@ -290,6 +384,11 @@ export class Layout {
     tab.panes().forEach(p => p.refit());
   }
 
+  private documentFolder(p: Pane): string | undefined {
+    if (p.editorSrc !== this.local || !p.editor || p.editor.peekEditor?.().untitled) return undefined;
+    return p.editor.path.slice(0, p.editor.path.lastIndexOf('/')) || '/';
+  }
+
   focusPane(p: Pane) {
     const tab = this.tabs.find(t => t.panes().includes(p));
     if (!tab) return;
@@ -297,7 +396,7 @@ export class Layout {
     if (tab !== this.cur) { this.selectTab(tab); return; }
     tab.panes().forEach(x => x.el.classList.toggle('active', x === p));
     this.renderTabs();
-    this.sidebar.bind(p.editorSrc ?? p);
+    this.sidebar.bind(p.editorSrc ?? (p.sidebarLocal ? this.local : p), this.documentFolder(p));
     hooks.paneFocused(p.editorSrc ?? p);
     p.focus();
   }
@@ -331,6 +430,7 @@ export class Layout {
     const is = (name: string) => matchKey(e, keyOf(name));
     let handled = true;
     const p = this.cur.active;
+    const documentKeys = p.editor || p.state === 'picker' || p.state === 'explorer';
     // A remote desktop gets every key except the few that lead back out of it.
     if (p.desk?.el.contains(e.target as globalThis.Node) &&
       !['new_tab', 'close_pane', 'toggle_sidebar', 'toggle_ai', 'fullscreen'].some(is)) return;
@@ -355,6 +455,15 @@ export class Layout {
     else if (is('fullscreen')) this.toggleFullscreen();
     else if (is('toggle_ai')) hooks.toggleAI();
     else if (p.editor && is('editor_save')) p.editor.save();
+    else if (p.state === 'picker' && ['server_new', 'server_edit', 'server_delete'].some(is)) return;
+    else if (documentKeys && is('editor_new')) void this.newDocument();
+    else if (documentKeys && is('editor_open')) void hooks.openDocuments();
+    else if (documentKeys && is('editor_save_all')) void hooks.saveAll();
+    else if (p.editor && is('editor_save_as')) void p.editor.codeEditor?.().saveAs();
+    else if (documentKeys && is('find_in_files')) void findFiles(p.editor?.peekEditor?.());
+    else if (p.editor && is('editor_bookmark')) p.editor.codeEditor?.().bookmark('toggle');
+    else if (p.editor && is('editor_bookmark_next')) p.editor.codeEditor?.().bookmark('next');
+    else if (p.editor && is('editor_bookmark_prev')) p.editor.codeEditor?.().bookmark('prev');
     else if (is('zoom_reset')) this.setFontSize(14);
     else if ([1, 2, 3, 4, 5, 6, 7, 8, 9].some(n => is('tab_' + n))) {
       const t = this.tabs[[1, 2, 3, 4, 5, 6, 7, 8, 9].find(n => is('tab_' + n))! - 1];

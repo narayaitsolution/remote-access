@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"net"
 	"os"
@@ -56,7 +57,7 @@ type hostKeyPrompt struct {
 	Changed     bool   `json:"changed"`
 }
 
-func (a *App) hostKeyCallback() ssh.HostKeyCallback {
+func (a *App) hostKeyCallback(ctx context.Context) ssh.HostKeyCallback {
 	return func(hostname string, remote net.Addr, key ssh.PublicKey) error {
 		path := a.knownHostsPath()
 		if _, err := os.Stat(path); os.IsNotExist(err) {
@@ -75,7 +76,7 @@ func (a *App) hostKeyCallback() ssh.HostKeyCallback {
 			return err
 		}
 		changed := len(ke.Want) > 0
-		ok := a.askHostKey(hostKeyPrompt{
+		ok := a.askHostKey(ctx, hostKeyPrompt{
 			Host: hostname, KeyType: key.Type(), Fingerprint: ssh.FingerprintSHA256(key), Changed: changed,
 		})
 		if !ok {
@@ -125,7 +126,7 @@ func removeKnownHost(path, host string) {
 }
 
 // askHostKey shows a dialog in the UI and waits for the answer.
-func (a *App) askHostKey(p hostKeyPrompt) bool {
+func (a *App) askHostKey(ctx context.Context, p hostKeyPrompt) bool {
 	p.ReqID = newID()
 	ch := make(chan bool, 1)
 	a.hostMu.Lock()
@@ -140,6 +141,8 @@ func (a *App) askHostKey(p hostKeyPrompt) bool {
 	select {
 	case ok := <-ch:
 		return ok
+	case <-ctx.Done():
+		return false
 	case <-time.After(4 * time.Minute):
 		return false
 	}

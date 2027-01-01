@@ -85,6 +85,7 @@ function languagePicker(): HTMLElement {
     // The language that will be used after the restart ('' = follows Windows, so unknown here: use the browser's).
     const next: Lang = (sel.value || (navigator.language.toLowerCase().startsWith('id') ? 'id' : 'en')) as Lang;
     if (next === getLang()) return; // nothing changes on screen
+    // RestartApp starts the replacement process before this one releases the backup.
     const unsaved = hooks.allPanes().filter(p => p.editor?.dirty).length;
     const body = h('div', { class: 'modal-text' },
       tIn(next, 'Bahasa baru dipakai setelah aplikasi dibuka ulang.'), ' ',
@@ -94,7 +95,11 @@ function languagePicker(): HTMLElement {
       { label: tIn(next, t('Nanti')), value: 'later' },
       ...(unsaved ? [] : [{ label: tIn(next, 'Buka ulang sekarang'), value: 'restart', primary: true }]),
     ]);
-    if (r === 'restart') RestartApp().catch(e => toast(errMsg(e), 'error'));
+    if (r === 'restart') {
+      const unsaved = hooks.allPanes().filter(p => p.editor?.dirty).length;
+      if (unsaved) { toast(t('Simpan dulu {0} file yang belum disimpan.', unsaved), 'error'); return; }
+      RestartApp().catch(e => toast(errMsg(e), 'error'));
+    }
   };
   return h('label', { class: 'about-lang-row' }, t('Bahasa'), sel);
 }

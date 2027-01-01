@@ -295,7 +295,7 @@ func (a *App) openACPSession(c *aiChat, k *acpConn, resume, chatContext string) 
 		"mcpServers": []any{map[string]any{"type": "http", "name": "rt", "url": a.mcpURL(c.id),
 			"headers": []any{map[string]string{"name": "Authorization", "value": "Bearer " + a.ai.token}}}},
 		"_meta": map[string]any{"antigravity": map[string]any{"systemPrompt": map[string]any{"append": aiSystemPrompt(chatContext) +
-			"\nUse only the remote-terminal (rt) tools. Your own built-in tools (shell, file, browser) act on the user's local Windows PC, not on the server, and are refused."}}},
+			"\nUse only the remote-terminal (rt) tools, including document tools. Your own built-in tools (shell, file, browser) are refused."}}},
 	}
 	if resume != "" {
 		params["sessionId"] = resume

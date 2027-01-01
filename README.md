@@ -14,7 +14,7 @@ A portable SSH terminal and LAN remote desktop with split screens, an SFTP file 
 - **SFTP sidebar, on by default**: browse, upload, download and edit server files. It follows the terminal's current folder, even inside tmux. Drag & drop from Explorer works.
 - **tmux support**: connect straight into a named tmux session. After a network drop the app reconnects to the same session. The mouse wheel scrolls tmux history.
 - **Copy that just works**: select to copy, right-click to paste, in a plain shell, in tmux and in programs like opencode or htop.
-- **Code editor**: Monaco (the editor of VS Code) with highlighting for 70+ languages, autocomplete and `Ctrl+S` to save to the server. Also includes PDF, Markdown and image viewers, and Office files open in Word/Excel/PowerPoint with automatic upload.
+- **Code editor**: Monaco (the editor of VS Code) with highlighting for 70+ languages, autocomplete and `Ctrl+S` to save to the server. Also includes PDF, Markdown and image viewers. It also handles local and server files, new documents, save-as, save-all, encodings, line endings, line operations, bookmarks and search; unsaved local documents return after restart. **This computer** adds a local file explorer. Office and other external files open in their own program; files from a server are downloaded for that, and the app asks before uploading changes.
 - **Secure logins**: password or SSH key, encrypted with Windows DPAPI, with `known_hosts` checking. The SSH MAC can optionally be fixed per server.
 - **Portable**: settings and servers live in `config.toml` next to the `.exe`. The UI is in English or Indonesian.
 
@@ -100,6 +100,7 @@ Open the **AI Sidebar** with `Ctrl+Shift+A`. By default it is a normal chat. Whe
 
 - **Agent mode**: the AI does a task on screen from start to finish. It finds the file, edits it, tests the result, fixes errors and reports what changed. Risky actions (deleting data, restarting services, firewall changes…) always ask you first.
 - **AI Companion**: Copilot-style code suggestions in the editor, requested only with `Alt+\` to save tokens.
+- **Document assistant**: review, proofread, improve, shorten, continue, summarize, translate or explain open documents. Compare results before applying; changes can be undone and are never saved automatically. For local documents, the app gives the AI only documents open in the editor.
 - The tools act on the server, not on your PC. Claude Code gets no local tools, Codex runs read-only, and Antigravity's local tools are refused.
 
 ## Keyboard shortcuts
@@ -115,6 +116,7 @@ Open the **AI Sidebar** with `Ctrl+Shift+A`. By default it is a normal chat. Whe
 | `Ctrl+Tab`, `Ctrl+1…9` | Switch tabs |
 | `Ctrl+Shift+C` / `Ctrl+Shift+V` | Copy / paste |
 | `Ctrl+Wheel`, `F11` | Zoom / full screen |
+| Editor menu and Keymap | New/open/save/save all, line operations, bookmarks, find in files, encoding and line endings; view or change editor shortcuts in Keymap. |
 
 Shortcuts can be viewed and changed in the app: gear icon → **Keymap**. They are saved in `config.toml` under `[settings.keys]`. Navigation keys (arrows, Enter, Esc), `Ctrl+Wheel` and the editor's built-in keys are fixed.
 
@@ -143,6 +145,7 @@ The full Indonesian changelog is in [`CHANGELOG.id.md`](CHANGELOG.id.md) and in 
 
 | Version | Type | Changes |
 |---|---|---|
+| **15.6** | Feature | **Text editor** for local and server files, local file explorer, external file opening with upload prompts, and document AI with reviewable, undoable changes. |
 | **15.5** | Feature | **Autostart** option in the settings (Windows and Linux): opens the app minimized after signing in, so the computer can be controlled again after a restart. |
 | **15.4** | Fix | Remote desktop: true **full screen** without scaling, started on connect (`F11` to leave); text and plain areas are sent without loss at once; a copy is no longer lost while another program uses the clipboard. |
 | **15.3** | Fix | Remote desktop: the message that the screen cannot be shown no longer stays after a reconnect, for example after signing in. Clipboard: text copied while the other computer is locked is no longer lost, and it is sent again after a reconnect. |

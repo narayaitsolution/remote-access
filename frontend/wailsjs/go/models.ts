@@ -115,6 +115,9 @@ export namespace main {
 	    }
 	}
 	export class Settings {
+	    editorMinimap: boolean;
+	    editorWhitespace: boolean;
+	    recentFiles: string[];
 	    fontFamily: string;
 	    fontSize: number;
 	    scrollback: number;
@@ -147,6 +150,9 @@ export namespace main {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.editorMinimap = source["editorMinimap"];
+	        this.editorWhitespace = source["editorWhitespace"];
+	        this.recentFiles = source["recentFiles"];
 	        this.fontFamily = source["fontFamily"];
 	        this.fontSize = source["fontSize"];
 	        this.scrollback = source["scrollback"];
@@ -444,6 +450,8 @@ export namespace main {
 	    stamp: string;
 	    size: number;
 	    mode: string;
+	    encoding: string;
+	    eol: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new EditFile(source);
@@ -456,18 +464,119 @@ export namespace main {
 	        this.stamp = source["stamp"];
 	        this.size = source["size"];
 	        this.mode = source["mode"];
+	        this.encoding = source["encoding"];
+	        this.eol = source["eol"];
 	    }
 	}
 	
+	export class FindMatch {
+	    path: string;
+	    line: number;
+	    col: number;
+	    length: number;
+	    text: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new FindMatch(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.path = source["path"];
+	        this.line = source["line"];
+	        this.col = source["col"];
+	        this.length = source["length"];
+	        this.text = source["text"];
+	    }
+	}
+	export class FindQuery {
+	    reqId: string;
+	    dir: string;
+	    pattern: string;
+	    glob: string;
+	    regex: boolean;
+	    matchCase: boolean;
+	    wholeWord: boolean;
+	    recursive: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new FindQuery(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.reqId = source["reqId"];
+	        this.dir = source["dir"];
+	        this.pattern = source["pattern"];
+	        this.glob = source["glob"];
+	        this.regex = source["regex"];
+	        this.matchCase = source["matchCase"];
+	        this.wholeWord = source["wholeWord"];
+	        this.recursive = source["recursive"];
+	    }
+	}
+	export class FindResult {
+	    matches: FindMatch[];
+	    files: number;
+	    truncated: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new FindResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.matches = this.convertValues(source["matches"], FindMatch);
+	        this.files = source["files"];
+	        this.truncated = source["truncated"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class LocalEditVersion {
+	    size: number;
+	    time: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new LocalEditVersion(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.size = source["size"];
+	        this.time = source["time"];
+	    }
+	}
 	export class LocalEdit {
 	    id: string;
 	    sessId: string;
 	    remote: string;
 	    name: string;
+	    server: string;
 	    app: string;
 	    state: string;
 	    error: string;
-	    lastSync: number;
+	    conflict: boolean;
+	    local: LocalEditVersion;
+	    current?: LocalEditVersion;
+	    uploaded: string;
+	    revision: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new LocalEdit(source);
@@ -479,10 +588,50 @@ export namespace main {
 	        this.sessId = source["sessId"];
 	        this.remote = source["remote"];
 	        this.name = source["name"];
+	        this.server = source["server"];
 	        this.app = source["app"];
 	        this.state = source["state"];
 	        this.error = source["error"];
-	        this.lastSync = source["lastSync"];
+	        this.conflict = source["conflict"];
+	        this.local = this.convertValues(source["local"], LocalEditVersion);
+	        this.current = this.convertValues(source["current"], LocalEditVersion);
+	        this.uploaded = source["uploaded"];
+	        this.revision = source["revision"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	export class LocalPlace {
+	    id: string;
+	    name: string;
+	    path: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new LocalPlace(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.path = source["path"];
 	    }
 	}
 	export class ProfileInput {

@@ -4,6 +4,7 @@ import { HostKeyAnswer } from '../wailsjs/go/main/App';
 import { EventsOn } from '../wailsjs/runtime/runtime';
 import { checkUpdateAtStartup } from './about';
 import { AIPanel } from './ai';
+import { isQuickAction } from './docai';
 import { setupHooks, showSetup } from './setup';
 import { Layout } from './layout';
 import { Sidebar } from './sidebar';
@@ -20,6 +21,7 @@ async function boot() {
   hooks.paneFocused = p => ai.bind(p);
   hooks.paneDisposed = p => ai.disposePane(p);
   hooks.toggleAI = () => ai.toggle();
+  hooks.aiAction = action => { if (isQuickAction(action)) void ai.quickAction(action); };
   hooks.filesChanged = () => sidebar.refresh();
   hooks.showSetup = focus => showSetup(false, focus);
   setupHooks.changed = () => ai.reloadProviders();

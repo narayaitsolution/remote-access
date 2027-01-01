@@ -3,6 +3,15 @@
 Fitur baru menaikkan angka utama (mis. 10.0 → 11.0); perbaikan dan perubahan kecil menaikkan angka di belakang titik (mis. 8.1 → 8.2).
 Bagian setiap versi di file ini ditampilkan di jendela Informasi aplikasi dan di jendela update.
 
+## 15.6
+- **Editor teks untuk file lokal dan server**: buat dokumen, buka dan simpan file, simpan sebagai file baru di komputer ini atau server, dan simpan semua. Tersedia pilihan encoding, akhir baris, operasi baris, penanda, pencarian dalam file atau semua dokumen terbuka, serta daftar file terbaru.
+- **Dokumen belum disimpan dipulihkan** setelah aplikasi ditutup. File juga bisa dibuka dengan menyeretnya ke aplikasi atau memberikannya sebagai argumen saat aplikasi dijalankan.
+- **Komputer ini** muncul di atas daftar server, dengan penjelajah folder dan drive lokal.
+- **Buka file lokal sesuai jenisnya**: teks di editor, PDF dan gambar di penampil bawaan, serta Office, arsip, media, dan file lain di program masing-masing. Program dan skrip meminta konfirmasi sebelum dibuka.
+- **File Office dan file lain yang dibuka dengan program lokal dari server** diunduh ke komputer ini; saat file terbuka, tidak ada yang diunggah ke server. Setelah ditutup, salinan yang tidak berubah dihapus. Untuk salinan yang berubah, aplikasi menanyakan apakah akan diunggah, lalu menghapus salinan lokal setelah pilihan dibuat.
+- **Konflik dan kegagalan upload**: jika upload gagal, salinan lokal tetap ada. Jika file server berubah sementara itu, Anda bisa menimpa, menyimpan sebagai salinan, atau membuang perubahan.
+- **AI untuk dokumen**: Review, perbaiki ejaan, perbagus, persingkat, lanjutkan, ringkas, terjemahkan, dan jelaskan. Hasil ditampilkan untuk dibandingkan sebelum diterapkan, bisa di-undo, dan tidak pernah disimpan otomatis. Untuk dokumen lokal, aplikasi hanya memberi AI dokumen yang terbuka di editor.
+
 ## 15.5
 - **Autostart (Windows dan Linux)**: opsi baru di jendela setting (ikon gear). Aplikasi terbuka dalam keadaan minimize setelah pengguna login, sehingga komputer yang sudah diizinkan untuk di-remote bisa di-remote lagi setelah restart. Autostart tidak menyambung ke server mana pun, dan bawaannya mati. Di Linux, aktifkan juga login otomatis jika tidak ada yang login di tempat. Di Windows, opsi *Izinkan juga di layar login* sudah menyala sendiri bersama komputer, jadi tidak memerlukan autostart.
 

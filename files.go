@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -15,7 +14,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	"github.com/pkg/sftp"
 )
@@ -35,6 +33,20 @@ type DirListing struct {
 }
 
 func (s *Session) listDir(p string) (DirListing, error) {
+	if s.ID == "local" && isLocalUNCPath(p) {
+		f, err := os.Open(nativePath(p))
+		if err != nil {
+			return DirListing{}, err
+		}
+		defer f.Close()
+		infos, err := f.Readdir(-1)
+		if err != nil {
+			return DirListing{}, err
+		}
+		return makeDirListing(p, infos, func(name string) (os.FileInfo, error) {
+			return os.Stat(nativePath(name))
+		}), nil
+	}
 	c, err := s.getSFTP()
 	if err != nil {
 		return DirListing{}, err
@@ -47,19 +59,26 @@ func (s *Session) listDir(p string) (DirListing, error) {
 		home, _ := c.Getwd()
 		p = path.Join(home, p[2:])
 	}
-	if rp, err := c.RealPath(p); err == nil {
-		p = rp
+	// The Windows SFTP root is virtual and has no native real path.
+	if p != "/" {
+		if rp, err := c.RealPath(p); err == nil {
+			p = rp
+		}
 	}
 	infos, err := c.ReadDir(p)
 	if err != nil {
 		return DirListing{}, err
 	}
+	return makeDirListing(p, infos, c.Stat), nil
+}
+
+func makeDirListing(p string, infos []os.FileInfo, stat func(string) (os.FileInfo, error)) DirListing {
 	entries := make([]FileEntry, 0, len(infos))
 	for _, fi := range infos {
 		e := FileEntry{Name: fi.Name(), Size: fi.Size(), Mode: fi.Mode().String(),
 			ModTime: fi.ModTime().Unix(), IsDir: fi.IsDir(), IsLink: fi.Mode()&fs.ModeSymlink != 0}
 		if e.IsLink {
-			if st, err := c.Stat(path.Join(p, fi.Name())); err == nil {
+			if st, err := stat(path.Join(p, fi.Name())); err == nil {
 				e.IsDir = st.IsDir()
 			}
 		}
@@ -71,7 +90,7 @@ func (s *Session) listDir(p string) (DirListing, error) {
 		}
 		return strings.ToLower(entries[i].Name) < strings.ToLower(entries[j].Name)
 	})
-	return DirListing{Path: p, Entries: entries}, nil
+	return DirListing{Path: p, Entries: entries}
 }
 
 func (s *Session) mkdir(p string) error {
@@ -95,6 +114,12 @@ func (s *Session) createFile(p string) error {
 }
 
 func (s *Session) rename(from, to string) error {
+	if s.ID == "local" && (isLocalUNCPath(from) || isLocalUNCPath(to)) {
+		if _, err := os.Lstat(nativePath(to)); err == nil {
+			return fmt.Errorf(L("%s sudah ada", "%s already exists"), path.Base(to))
+		}
+		return os.Rename(nativePath(from), nativePath(to))
+	}
 	c, err := s.getSFTP()
 	if err != nil {
 		return err
@@ -116,6 +141,16 @@ func (s *Session) remove(paths []string) error {
 		}
 		if isDriveRoot(p) {
 			return errors.New(L("drive tidak bisa dihapus", "a drive cannot be deleted"))
+		}
+		if s.ID == "local" {
+			native := nativePath(p)
+			if !filepath.IsAbs(native) || filepath.Dir(native) == native {
+				return errors.New(L("drive tidak bisa dihapus", "a drive cannot be deleted"))
+			}
+			if err := os.RemoveAll(native); err != nil {
+				return fmt.Errorf("%s: %w", path.Base(p), err)
+			}
+			continue
 		}
 		st, err := c.Lstat(p)
 		if err != nil {
@@ -281,9 +316,15 @@ func (a *App) upload(s *Session, locals []string, remoteDir string) {
 		defer a.busyXf.Done()
 		var items []xferItem
 		for _, l := range locals {
+			if s.ID == "local" {
+				l = nativePath(l)
+			}
 			base := filepath.Dir(l)
 			filepath.WalkDir(l, func(lp string, d fs.DirEntry, err error) error {
 				if err != nil {
+					return nil
+				}
+				if s.ID == "local" && !d.IsDir() && !d.Type().IsRegular() {
 					return nil
 				}
 				rel, _ := filepath.Rel(base, lp)
@@ -296,6 +337,11 @@ func (a *App) upload(s *Session, locals []string, remoteDir string) {
 			})
 		}
 		a.runBatch(s, "upload", remoteDir, items, func(ctx context.Context, it xferItem, prog func(int64)) error {
+			if s.ID == "local" {
+				if err := checkLocalCopy(it.src, nativePath(it.dst), nativePath(remoteDir)); err != nil {
+					return err
+				}
+			}
 			c, err := s.getSFTP()
 			if err != nil {
 				return err
@@ -375,10 +421,19 @@ func (a *App) download(s *Session, remotes []string, localDir string) {
 		}
 		var items []xferItem
 		for _, r := range remotes {
+			if s.ID == "local" {
+				st, err := c.Lstat(r)
+				if err != nil || (!st.IsDir() && !st.Mode().IsRegular()) {
+					continue
+				}
+			}
 			base := path.Dir(r)
 			w := c.Walk(r)
 			for w.Step() {
 				if w.Err() != nil {
+					continue
+				}
+				if s.ID == "local" && !w.Stat().IsDir() && !w.Stat().Mode().IsRegular() {
 					continue
 				}
 				rel := strings.TrimPrefix(strings.TrimPrefix(w.Path(), base), "/")
@@ -387,12 +442,51 @@ func (a *App) download(s *Session, remotes []string, localDir string) {
 			}
 		}
 		a.runBatch(s, "download", localDir, items, func(ctx context.Context, it xferItem, prog func(int64)) error {
+			if s.ID == "local" {
+				if err := checkLocalCopy(nativePath(it.src), it.dst, filepath.Clean(localDir)); err != nil {
+					return err
+				}
+			}
 			if it.dir {
 				return os.MkdirAll(it.dst, 0o755)
 			}
 			return downloadFile(ctx, c, it.src, it.dst, prog)
 		})
 	}()
+}
+
+func checkLocalCopy(src, dst, root string) error {
+	for p := dst; p != root; p = filepath.Dir(p) {
+		if p == filepath.Dir(p) {
+			return errors.New(L("tujuan di luar folder", "destination is outside the folder"))
+		}
+		st, err := os.Lstat(p)
+		if err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		if err == nil && !st.IsDir() && !st.Mode().IsRegular() {
+			return fmt.Errorf(L("tujuan bukan file atau folder biasa: %s", "destination is not a regular file or folder: %s"), p)
+		}
+	}
+	from, err := os.Stat(src)
+	if err != nil {
+		return err
+	}
+	to, err := os.Stat(dst)
+	if err == nil && os.SameFile(from, to) {
+		return errors.New(L("sumber dan tujuan sama", "source and destination are the same"))
+	}
+	if from.IsDir() {
+		source, sourceErr := filepath.EvalSymlinks(src)
+		dest, destErr := filepath.EvalSymlinks(filepath.Dir(dst))
+		if sourceErr == nil && destErr == nil {
+			rel, err := filepath.Rel(source, filepath.Join(dest, filepath.Base(dst)))
+			if err == nil && filepath.IsLocal(rel) {
+				return errors.New(L("tujuan ada di dalam folder sumber", "destination is inside the source folder"))
+			}
+		}
+	}
+	return nil
 }
 
 // sanitizeLocal replaces characters Windows does not allow in file names.
@@ -433,11 +527,13 @@ func downloadFile(ctx context.Context, c *sftp.Client, remote, local string, pro
 const maxEditBytes = 5 << 20
 
 type EditFile struct {
-	Path    string `json:"path"`
-	Content string `json:"content"`
-	Stamp   string `json:"stamp"` // modification time + size, used to detect outside changes
-	Size    int64  `json:"size"`
-	Mode    string `json:"mode"`
+	Path     string `json:"path"`
+	Content  string `json:"content"`
+	Stamp    string `json:"stamp"` // modification time + size, used to detect outside changes
+	Size     int64  `json:"size"`
+	Mode     string `json:"mode"`
+	Encoding string `json:"encoding"`
+	EOL      string `json:"eol"`
 }
 
 // fileStamp fingerprints a file version. SFTP reports times in whole seconds,
@@ -446,96 +542,143 @@ func fileStamp(fi os.FileInfo) string {
 	return fmt.Sprintf("%d:%d", fi.ModTime().Unix(), fi.Size())
 }
 
+func (s *Session) editStamp(p string, fi os.FileInfo) string {
+	if s.ID == "local" {
+		if st, err := os.Stat(nativePath(p)); err == nil {
+			return fmt.Sprintf("%d:%d", st.ModTime().UnixNano(), st.Size())
+		}
+	}
+	return fileStamp(fi)
+}
+
 func (s *Session) readForEdit(p string) (EditFile, error) {
+	return s.readWithEncoding(p, "")
+}
+
+func (s *Session) fileAccess(p string) (stat func() (os.FileInfo, error), open func(int) (io.ReadWriteCloser, error), err error) {
+	if s.ID == "local" && isLocalUNCPath(p) {
+		// The SFTP server rewrites UNC paths to a device form that Windows rejects.
+		native := nativePath(p)
+		return func() (os.FileInfo, error) { return os.Stat(native) },
+			func(flags int) (io.ReadWriteCloser, error) { return os.OpenFile(native, flags, 0o666) }, nil
+	}
 	c, err := s.getSFTP()
+	if err != nil {
+		return nil, nil, err
+	}
+	return func() (os.FileInfo, error) { return c.Stat(p) },
+		func(flags int) (io.ReadWriteCloser, error) { return c.OpenFile(p, flags) }, nil
+}
+
+func (s *Session) readWithEncoding(p, encoding string) (EditFile, error) {
+	stat, open, err := s.fileAccess(p)
 	if err != nil {
 		return EditFile{}, err
 	}
-	st, err := c.Stat(p)
+	st, err := stat()
 	if err != nil {
 		return EditFile{}, err
 	}
 	if st.IsDir() {
 		return EditFile{}, errors.New(L("ini folder, bukan file", "this is a folder, not a file"))
 	}
-	if st.Size() > maxEditBytes {
-		return EditFile{}, fmt.Errorf(L("file terlalu besar untuk editor (%d MB, maks 5 MB). Gunakan Download", "file too large for the editor (%d MB, max 5 MB). Use Download"), st.Size()>>20)
+	if !st.Mode().IsRegular() {
+		return EditFile{}, errors.New(L("bukan file biasa", "not a regular file"))
 	}
-	f, err := c.Open(p)
+	limit := int64(maxEditBytes)
+	if s.ID == "local" {
+		limit = maxLocalEditBytes
+	}
+	if st.Size() > limit {
+		return EditFile{}, fmt.Errorf(L("file terlalu besar untuk editor (%d MB, maks %d MB). Gunakan Download", "file too large for the editor (%d MB, max %d MB). Use Download"), st.Size()>>20, limit>>20)
+	}
+	stamp := s.editStamp(p, st)
+	f, err := open(os.O_RDONLY)
 	if err != nil {
 		return EditFile{}, err
 	}
 	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, maxEditBytes+1))
+	data, err := io.ReadAll(io.LimitReader(f, limit+1))
 	if err != nil {
 		return EditFile{}, err
 	}
-	if looksBinary(data) {
-		return EditFile{}, errors.New(L("file biner (bukan teks), tidak bisa dibuka di editor. Gunakan Download", "binary file (not text), cannot be opened in the editor. Use Download"))
+	if int64(len(data)) > limit {
+		return EditFile{}, fmt.Errorf(L("file terlalu besar untuk editor (maks %d MB)", "file too large for the editor (max %d MB)"), limit>>20)
 	}
-	return EditFile{Path: p, Content: string(data), Stamp: fileStamp(st), Size: st.Size(), Mode: st.Mode().String()}, nil
+	content, name, err := decodeText(data, encoding)
+	if err != nil {
+		return EditFile{}, err
+	}
+	return EditFile{
+		Path: p, Content: content, Stamp: stamp, Size: st.Size(),
+		Mode: st.Mode().String(), Encoding: name, EOL: detectLineEnding(content),
+	}, nil
 }
 
-// looksBinary reports NUL bytes or invalid UTF-8 in the first 8 KB.
-func looksBinary(b []byte) bool {
-	if len(b) > 8192 {
-		b = b[:8192]
+func detectLineEnding(content string) string {
+	first := strings.IndexAny(content, "\r\n")
+	if first < 0 || content[first] == '\n' {
+		return "\n"
 	}
-	if bytes.IndexByte(b, 0) >= 0 {
-		return true
+	if strings.HasPrefix(content[first:], "\r\n") {
+		return "\r\n"
 	}
-	// Allow a multi-byte character cut at the 8 KB boundary.
-	for i := 0; i < 4 && len(b) > 0 && !utf8.Valid(b); i++ {
-		b = b[:len(b)-1]
-	}
-	return !utf8.Valid(b)
+	return "\r"
 }
 
 // saveFromEdit writes content and returns the new stamp. If expect is set and
 // the file changed on the server since it was opened, it fails with "conflict:"
 // unless force is set.
 func (s *Session) saveFromEdit(p, content, expect string, force bool) (string, error) {
-	c, err := s.getSFTP()
+	return s.saveEncoded(p, content, "", expect, force)
+}
+
+func (s *Session) saveEncoded(p, content, encoding, expect string, force bool) (string, error) {
+	data, err := encodeText(content, encoding)
 	if err != nil {
 		return "", err
 	}
-	if st, err := c.Stat(p); err == nil && expect != "" && !force && fileStamp(st) != expect {
+	stat, open, err := s.fileAccess(p)
+	if err != nil {
+		return "", err
+	}
+	if st, err := stat(); err == nil && expect != "" && !force && s.editStamp(p, st) != expect {
 		return "", fmt.Errorf(L("conflict:File di server sudah berubah sejak dibuka (terakhir diubah %s)", "conflict:The file on the server has changed since it was opened (last modified %s)"), st.ModTime().Format("2006-01-02 15:04:05"))
 	}
-	f, err := c.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_TRUNC)
+	f, err := open(os.O_WRONLY | os.O_CREATE | os.O_TRUNC)
 	if err != nil {
 		return "", err
 	}
-	if _, err := io.WriteString(f, content); err != nil {
+	if _, err := f.Write(data); err != nil {
 		f.Close()
 		return "", err
 	}
 	if err := f.Close(); err != nil {
 		return "", err
 	}
-	st, err := c.Stat(p)
+	st, err := stat()
 	if err != nil {
 		return "", nil
 	}
-	return fileStamp(st), nil
+	return s.editStamp(p, st), nil
 }
 
 const maxViewBytes = 64 << 20
 
 // readBinary returns a remote file's bytes (for PDF / image viewers).
 func (s *Session) readBinary(p string) ([]byte, error) {
-	c, err := s.getSFTP()
+	stat, open, err := s.fileAccess(p)
 	if err != nil {
 		return nil, err
 	}
-	st, err := c.Stat(p)
+	st, err := stat()
 	if err != nil {
 		return nil, err
 	}
 	if st.Size() > maxViewBytes {
 		return nil, fmt.Errorf(L("file terlalu besar untuk ditampilkan (%d MB, maks 64 MB). Gunakan Download", "file too large to display (%d MB, max 64 MB). Use Download"), st.Size()>>20)
 	}
-	f, err := c.Open(p)
+	f, err := open(os.O_RDONLY)
 	if err != nil {
 		return nil, err
 	}

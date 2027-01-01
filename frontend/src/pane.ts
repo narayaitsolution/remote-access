@@ -8,11 +8,13 @@ import { askPassword, Picker } from './picker';
 import { DesktopView } from './desktop';
 import { hooks, refreshState, store, type ProfileView } from './state';
 import { viewFor, type FileView } from './viewers';
+import { EditorView, type DocumentBackup } from './editor';
+import { ExplorerView } from './explorer';
 import { errMsg, h, openModal, toast } from './ui';
 import { t } from './i18n';
 import { keyLabel, keyOf, matchKey } from './keys';
 
-export type PaneState = 'picker' | 'connecting' | 'connected' | 'reconnecting' | 'ended' | 'failed' | 'editor';
+export type PaneState = 'picker' | 'connecting' | 'connected' | 'reconnecting' | 'ended' | 'failed' | 'editor' | 'explorer';
 
 const termTheme = {
   background: '#18181b', foreground: '#e4e4e7', cursor: '#e4e4e7', cursorAccent: '#18181b',
@@ -45,6 +47,9 @@ export class Pane {
 
   /** Set when this pane shows a file editor instead of a terminal. */
   editor: FileView | null = null;
+  local = false;
+  sidebarLocal = false;
+  explorer: ExplorerView | null = null;
   /** The terminal pane whose connection the editor uses (for sidebar and AI). */
   editorSrc: Pane | null = null;
   /** Set when this pane shows a remote desktop. */
@@ -63,7 +68,7 @@ export class Pane {
   constructor(showPicker = true) {
     this.badge = h('div', { class: 'pane-badge hidden' });
     this.el = h('div', { class: 'pane' });
-    this.el.addEventListener('mousedown', () => hooks.focusPane(this), true);
+    this.el.addEventListener('mousedown', () => { if (hooks.activePane() !== this) hooks.focusPane(this); }, true);
     this.ro = new ResizeObserver(() => this.refit());
     this.ro.observe(this.el);
     if (showPicker) this.showPicker();
@@ -72,35 +77,64 @@ export class Pane {
   get connected() { return this.state === 'connected' && !!this.sessionId; }
 
   focus() {
-    if (this.editor) this.editor.focus();
+    if (this.explorer) this.explorer.focus();
+    else if (this.editor) { this.editor.focus(); void this.editor.peekEditor?.().checkDisk(); }
     else if (this.desk) this.desk.focus();
     else if (this.term) this.term.focus();
     else this.picker?.focus();
   }
 
   /** Turns this pane into an editor for a remote file. Resolves false if it could not be opened. */
-  async openEditor(src: Pane, path: string): Promise<boolean> {
+  async openEditor(src: Pane, path: string, initial?: { text: string; language?: string }, backup?: DocumentBackup, asText = false): Promise<boolean> {
+    this.picker?.dispose();
+    this.picker = null;
+    this.sidebarLocal = false;
     this.editorSrc = src;
-    const ed: FileView = viewFor(src.sessionId, path, () => {
+    const changed = () => {
+      this.editorSrc = hooks.allPanes().find(p => p.sessionId === ed.sessionId) ?? (ed.sessionId === 'local' ? hooks.localPane() : src);
       this.title = (ed.dirty ? '● ' : '') + ed.fileName;
       hooks.paneChanged(this);
-    });
+    };
+    const ed: FileView = initial ? new EditorView(src.sessionId, path, changed, initial) : viewFor(src.sessionId, path, changed, backup, asText);
     this.editor = ed;
     this.title = ed.fileName;
     this.el.replaceChildren(ed.el);
     this.state = 'editor';
+    this.el.style.setProperty('--wails-drop-target', 'drop');
     hooks.paneChanged(this);
     try {
       await ed.load();
-      return true;
+      return !this.disposed && this.editor === ed;
     } catch (e) {
-      toast(t('Tidak bisa membuka {0}: {1}', ed.fileName, errMsg(e)), 'error');
+      if (!this.disposed && this.editor === ed) toast(t('Tidak bisa membuka {0}: {1}', ed.fileName, errMsg(e)), 'error');
       return false;
     }
   }
 
+  async openExplorer(startDir: string) {
+    this.el.style.removeProperty('--wails-drop-target');
+    this.picker?.dispose();
+    this.picker = null;
+    this.sidebarLocal = false;
+    this.profile = null;
+    this.editorSrc = hooks.localPane();
+    this.state = 'explorer';
+    const changed = () => {
+      this.title = this.explorer?.title || t('Komputer ini');
+      hooks.paneChanged(this);
+    };
+    this.explorer = new ExplorerView({ pane: this, startDir, onChange: changed });
+    this.el.replaceChildren(this.explorer.el);
+    changed();
+    await this.explorer.load();
+  }
+
   /** Asks about unsaved changes. Resolves true when the pane may be closed. */
   async canClose(): Promise<boolean> {
+    if (this.editor?.peekEditor?.().isSaving) {
+      toast(t('File ini sedang disimpan.'));
+      return false;
+    }
     if (!this.editor?.dirty) return true;
     const body = h('div', { class: 'modal-text' });
     body.textContent = t('Simpan perubahan pada "{0}" sebelum ditutup?', this.editor.fileName);
@@ -120,16 +154,23 @@ export class Pane {
 
   showPicker() {
     this.teardownTerm();
+    this.editor?.dispose();
+    this.editor = null;
+    this.editorSrc = null;
     this.profile = null;
+    this.sidebarLocal = false;
     this.title = t('Pilih server');
     this.el.innerHTML = '';
     this.picker = new Picker(p => this.start(p));
+    this.el.style.setProperty('--wails-drop-target', 'drop');
     this.el.append(this.picker.el);
     this.setState('picker');
     setTimeout(() => { if (hooks.activePane() === this) this.focus(); }, 0);
   }
 
   private mountTerm() {
+    this.sidebarLocal = false;
+    this.el.style.removeProperty('--wails-drop-target');
     this.picker?.dispose();
     this.picker = null;
     this.el.innerHTML = '';
@@ -298,6 +339,8 @@ export class Pane {
   }
 
   private async startDesktop(p: ProfileView, password: string, save: boolean): Promise<void> {
+    this.sidebarLocal = false;
+    this.el.style.removeProperty('--wails-drop-target');
     this.profile = p;
     this.title = p.name;
     this.sb.follow = false; // there is no terminal folder to follow
@@ -465,6 +508,7 @@ export class Pane {
     this.teardownTerm();
     this.picker?.dispose();
     this.editor?.dispose();
+    this.explorer?.dispose();
     this.el.remove();
   }
 }

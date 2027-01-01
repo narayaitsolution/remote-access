@@ -7,21 +7,24 @@ import {
   AIProviders, AIReset, DeleteAIProvider, ListAIProviders, SaveAIProvider, TestAIProvider, AISend, AIStop, AIToolResult, CaptureTmux, Info, ListDir, ReadFileText, RunHidden, WriteFileText,
 } from '../wailsjs/go/main/App';
 import { dangerReason } from './agent';
+import type { EditorView } from './editor';
+import type { QuickAction } from './docai';
+import { activeDocument, captureDocument, docPrefix, DOC_TOOLS, docT, DocumentChrome, documentEmptyState, documentPanes, documentTool, findDocument, promptTranslation, quickMessage, summarizeDocumentTool, type DocRef, type OpenDocument } from './aidocuments';
+import { attachQuickResult, renderTextResult, updateInsertLabels, type TextResult } from './airesults';
 import { invalidateCompanionProviders } from './companion';
 import { EventsOn } from '../wailsjs/runtime/runtime';
 import type { Pane } from './pane';
 import { hooks, saveSettingsSoon, store } from './state';
-import { confirmDialog, errMsg, esc, fmtSize, h, openModal, promptText, toast } from './ui';
+import { closeContextMenuWithin, confirmDialog, errMsg, fmtSize, h, openModal, promptText, toast } from './ui';
 import { main } from '../wailsjs/go/models';
 
 interface ProviderInfo { id: string; name: string; installed: boolean; models: string[]; defaultModel: string; kind: string }
-
 type ToolStatus = 'approval' | 'running' | 'done' | 'denied' | 'error' | 'cancelled';
 type Item =
   | { kind: 'user'; text: string }
-  | { kind: 'text'; text: string }
+  | TextResult
   | { kind: 'note'; text: string; error?: boolean }
-  | { kind: 'tool'; reqId: string; name: string; args: any; status: ToolStatus; output: string; open: boolean; danger?: string };
+  | { kind: 'tool'; reqId: string; name: string; args: Record<string, unknown>; status: ToolStatus; output: string; open: boolean; danger?: string };
 
 interface Usage { input: number; cached: number; output: number; cost: number; turns: number }
 
@@ -41,12 +44,21 @@ interface Chat {
   lastCost: number;
   /** Antigravity: the reply message chunks are being appended to. */
   stream?: Extract<Item, { kind: 'text' }> | null;
+  /** Document selected when the current message was sent. */
+  document?: DocRef;
+  excluded?: EditorView;
+  pendingAction?: QuickAction;
+  stopVersion: number;
+  badgePane?: Pane;
+  off: (() => void)[];
 }
 
 
 /** Tools that only look; everything else changes something. Both need permission. */
-const READ_TOOLS = new Set(['read_screen', 'wait_for_screen', 'list_dir', 'read_file', 'open_file', 'use_terminal']);
+const READ_TOOLS = new Set(['read_screen', 'wait_for_screen', 'list_dir', 'read_file', 'open_file', 'use_terminal', 'get_document', 'list_documents']);
+const LOCAL_ONLY = 'This chat is about a local document; there is no server. Only the document tools are available.';
 const TOOL_LABEL: Record<string, string> = {
+  get_document: 'Membaca dokumen', list_documents: 'Melihat daftar dokumen', edit_document: 'Mengedit dokumen', write_document: 'Menulis dokumen',
   read_screen: 'Membaca layar', run_command: 'Menjalankan perintah di terminal', send_keys: 'Mengetik ke layar',
   run_background: 'Menjalankan perintah (latar belakang)',
   wait_for_screen: 'Memantau layar', list_dir: 'Melihat folder', read_file: 'Membaca file', write_file: 'Menulis file',
@@ -70,6 +82,9 @@ export class AIPanel {
   private sendBtn: HTMLButtonElement;
   private agentChk: HTMLInputElement;
   private approvals = new Map<string, (ok: boolean | 'all') => void>();
+  private documents: DocumentChrome;
+  private resultEditor: EditorView | null = null;
+  private localChat: Chat | null = null;
 
   constructor() {
     this.providerSel = h('select', { class: 'ai-select', title: t('Penyedia AI') });
@@ -78,6 +93,7 @@ export class AIPanel {
     this.modelSel.addEventListener('change', () => this.onModelChange());
     this.list = h('div', { class: 'ai-list' });
     this.input = h('textarea', { class: 'ai-input', rows: 3, placeholder: t('Tanya apa saja, atau minta bantuan di server…  (Enter kirim · Shift+Enter baris baru)') });
+    this.documents = new DocumentChrome(this.input, action => { void this.quickAction(action); }, () => this.updateDocumentChrome());
     this.input.addEventListener('keydown', e => {
       if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); this.send(); }
     });
@@ -105,15 +121,22 @@ export class AIPanel {
         newBtn, closeBtn),
       this.installHint, this.list,
       h('div', { class: 'ai-foot' },
+        this.documents.context, this.documents.actions,
         this.input,
         h('div', { class: 'ai-foot-row' },
           h('div', { class: 'ai-autos' },
             h('label', { class: 'ai-auto ai-agent', title: t('Mode Agen: AI mengerjakan tugas langsung di layar utama (mencari, membuka & mengedit file, menguji sampai bebas error, lalu melapor). Tindakan disetujui otomatis, kecuali yang berbahaya (hapus data, restart service, firewall, dll.).') }, this.agentChk, t('Mode Agen'))),
           this.sendBtn)));
+    this.el.addEventListener('focusin', () => this.updateDocumentChrome());
+    this.el.addEventListener('keyup', () => this.updateDocumentChrome());
     this.setupResize(resizer);
     this.applyVisibility();
+    window.addEventListener('pagehide', () => {
+      this.documents.stopWatching();
+      closeContextMenuWithin(this.list);
+    }, { once: true });
 
-    EventsOn('ai:tool', (ev: { reqId: string; chatId: string; name: string; args: any }) => this.onTool(ev));
+    EventsOn('ai:tool', (ev: { reqId: string; chatId: string; name: string; args: unknown }) => this.onTool(ev));
     EventsOn('ai:toolCancel', (reqId: string) => this.onToolCancel(reqId));
     this.init();
   }
@@ -166,8 +189,11 @@ export class AIPanel {
 
   // ---------- panel chrome ----------
   applyVisibility() {
-    this.el.classList.toggle('hidden', !store.settings.aiVisible);
+    const visible = store.settings.aiVisible;
+    this.el.classList.toggle('hidden', !visible);
     this.el.style.width = (store.settings.aiWidth || 400) + 'px';
+    this.documents.watch(visible);
+    if (!visible) closeContextMenuWithin(this.list);
   }
 
   toggle(show = !store.settings.aiVisible) {
@@ -242,18 +268,74 @@ export class AIPanel {
   // ---------- chats ----------
   /** Called when the focused pane changes. */
   bind(p: Pane) {
+    const changed = this.pane !== p;
     this.pane = p;
+    if (changed) this.documents.takeExclusion();
+    this.updateDocumentChrome();
     this.render();
+  }
+
+  private activeDocument(): OpenDocument | null {
+    return activeDocument(this.chat()?.pane ?? this.pane);
+  }
+
+  private updateDocumentChrome() {
+    const doc = store.settings.aiVisible ? this.activeDocument() : null;
+    this.documents.update(doc, !!this.pane?.local);
+    const editor = doc?.editor ?? null;
+    if (editor !== this.resultEditor) {
+      this.resultEditor = editor;
+      this.render();
+    }
+    if (editor) updateInsertLabels(this.list, editor);
+  }
+
+  async quickAction(action: QuickAction) {
+    if (this.busy()) {
+      toast(t('AI masih bekerja; tunggu atau tekan Stop'));
+      return;
+    }
+    const doc = this.activeDocument();
+    if (!doc) {
+      toast(docT('Buka dokumen teks terlebih dahulu'));
+      return;
+    }
+    this.toggle(true);
+    let targetLanguage = '';
+    if (action === 'translate') {
+      const target = await promptTranslation();
+      if (!target) return;
+      targetLanguage = target;
+    }
+    const live = this.activeDocument();
+    if (!live || live.editor !== doc.editor) {
+      toast(docT('Dokumen aktif berubah; coba lagi'), 'error');
+      return;
+    }
+    const chat = this.chat(true);
+    if (!chat || chat.busy) {
+      toast(t('AI masih bekerja; tunggu atau tekan Stop'));
+      return;
+    }
+    const snapshot = captureDocument(live);
+    const message = quickMessage(snapshot, action, targetLanguage);
+    chat.document = snapshot;
+    chat.pendingAction = action;
+    chat.excluded = undefined;
+    this.documents.takeExclusion();
+    this.updateDocumentChrome();
+    await this.sendMessage(chat, message.text, message.shown);
   }
 
   private chat(create = false): Chat | null {
     const p = this.pane;
     if (!p) return null;
-    let c = this.chats.get(p);
+    let c = p.local ? this.localChat : this.chats.get(p);
     if (!c && create) {
       c = { id: `c${++chatSeq}`, pane: p, work: p, terminals: [p], provider: this.provider(), items: [], busy: false, autoRead: false, autoWrite: false,
-        usage: { input: 0, cached: 0, output: 0, cost: 0, turns: 0 }, lastCost: 0 };
+        usage: { input: 0, cached: 0, output: 0, cost: 0, turns: 0 }, lastCost: 0, stopVersion: 0, off: [] };
       this.chats.set(p, c);
+      if (p.local) this.localChat = c;
       this.byId.set(c.id, c);
       this.listen(c);
     }
@@ -261,21 +343,28 @@ export class AIPanel {
   }
 
   private listen(c: Chat) {
-    EventsOn('ai:line:' + c.id, (line: string) => this.onLine(c, line));
-    EventsOn('ai:state:' + c.id, (st: { running: boolean; error?: string; stopped?: boolean }) => {
+    c.off.push(EventsOn('ai:line:' + c.id, (line: string) => this.onLine(c, line)));
+    c.off.push(EventsOn('ai:state:' + c.id, (st: { running: boolean; error?: string; stopped?: boolean }) => {
       if (!st.running) {
         if (st.error) this.note(c, t('AI berhenti: ') + st.error, true);
         if (st.stopped) this.note(c, t('Dihentikan.'));
-        this.setBusy(c, false);
+        this.setBusy(c, false, c.provider === 'codex' && !st.error && !st.stopped);
       }
-    });
+    }));
   }
 
   private busy() { return !!this.chat()?.busy; }
 
-  private setBusy(c: Chat, busy: boolean) {
+  private setBusy(c: Chat, busy: boolean, completed = false) {
     c.busy = busy;
     c.pane.el.classList.toggle('ai-active', busy);
+    if (!busy) {
+      if (completed && c.pendingAction && c.document) {
+        attachQuickResult(c.items, c.document, c.pendingAction);
+      }
+      c.pendingAction = undefined;
+      c.stream = null;
+    }
     if (!busy) this.paneStatus(c, '');
     else this.paneStatus(c, t('AI sedang bekerja…'));
     hooks.paneChanged(c.pane);
@@ -287,12 +376,17 @@ export class AIPanel {
     if (!c) return;
     AIReset(c.id);
     this.forget(c);
+    if (this.localChat === c) this.localChat = null;
     c.pane.el.classList.remove('ai-active');
     this.render();
     this.input.focus();
   }
 
   private forget(c: Chat) {
+    for (const it of c.items) if (it.kind === 'tool') this.approvals.get(it.reqId)?.(false);
+    c.off.forEach(off => off());
+    this.paneStatus(c, '');
+    c.pane.el.classList.remove('ai-active');
     for (const [k, v] of this.chats) if (v === c) this.chats.delete(k);
     this.byId.delete(c.id);
   }
@@ -317,33 +411,69 @@ export class AIPanel {
     if (!text) return;
     const p = this.pane;
     if (!p) return;
-    const c = this.chat(true)!;
-    if (c.busy && this.provider() !== 'claude') { toast(t('AI masih bekerja; tunggu atau tekan Stop')); return; }
-    if (c.provider !== this.provider()) { AIReset(c.id); c.provider = this.provider(); }
+    const c = this.chat(true);
+    if (!c) return;
+    if (c.busy && (c.document || c.pendingAction || this.activeDocument() || c.provider !== 'claude' || this.provider() !== 'claude')) { toast(t('AI masih bekerja; tunggu atau tekan Stop')); return; }
     this.input.value = '';
-    c.items.push({ kind: 'user', text });
+    const shown = this.activeDocument();
+    const excluded = this.documents.takeExclusion();
+    const active = excluded ? null : shown;
+    c.excluded = excluded ? shown?.editor : undefined;
+    this.updateDocumentChrome();
+    c.pendingAction = undefined;
+    if (active) {
+      const doc = captureDocument(active);
+      c.document = doc;
+      const selectionNote = doc.selection && doc.selection.text.length > 30000
+        ? '[Selection omitted because it exceeds 30000 characters; use get_document.]\n' : '';
+      await this.sendMessage(c, docPrefix(doc) + selectionNote + text, text);
+    } else {
+      c.document = undefined;
+      await this.sendMessage(c, text, text);
+    }
+  }
+
+  private async sendMessage(c: Chat, text: string, shown: string) {
+    const p = c.pane;
+    if (c.provider !== this.provider()) {
+      const oldId = c.id;
+      c.off.forEach(off => off());
+      c.off = [];
+      this.byId.delete(oldId);
+      c.id = `c${++chatSeq}`;
+      c.provider = this.provider();
+      this.byId.set(c.id, c);
+      this.listen(c);
+      void AIReset(oldId);
+    }
+    if (c.busy && this.provider() !== 'claude') { toast(t('AI masih bekerja; tunggu atau tekan Stop')); return; }
+    c.items.push({ kind: 'user', text: shown });
     this.setBusy(c, true);
+    const stopVersion = c.stopVersion;
     // Chat works without a server; the context just tells the AI what is available.
     const prof = p.profile;
-    const context = prof?.type === 'desktop'
-      ? `The user is viewing a graphical remote desktop (${prof.name}), not a terminal, so the tools are unavailable; just chat.`
+    const context = p.local
+      ? 'The user is editing local documents in the built-in text editor; no server is connected. Only the document tools work.'
+      : prof?.type === 'desktop'
+      ? `The user is viewing a graphical remote desktop (${prof.name}), not a terminal. Document tools work on open editors without the terminal.`
       : prof
-      ? `The user's terminal is an SSH session to server "${prof.name}" (${prof.user}@${prof.host}:${prof.port}).`
-      : `The user's terminal is not connected to any server yet, so the tools are unavailable; just chat.`;
+      ? `The user's terminal is an SSH session to server "${prof.name}" (${prof.user}@${prof.host}:${prof.port}). Document tools get_document, list_documents, edit_document and write_document work on open editors without the terminal.`
+      : `The user's terminal is not connected to any server yet, so the terminal tools are unavailable; document tools still work on open editors.`;
     let live = '';
     const w = c.work.connected ? c.work : p;
-    if (w.connected && !w.desk) {
+    if (!p.local && w.connected && !w.desk) {
       try {
         const info = await Info(w.sessionId);
         const name = `T${c.terminals.indexOf(w) + 1 || 1}`;
         live = `[Working terminal ${name}: ${info.tmux ? `tmux session "${info.tmux}"` : 'plain shell'}, foreground program: ${info.cmd || '?'}, directory: ${info.cwd || '?'}` +
           (c.terminals.length > 1 ? `; terminals: ${c.terminals.map((t, i) => `T${i + 1}${t === c.work ? ' (working)' : ''}`).join(', ')}` : '') + ']\n';
       } catch { /* not critical */ }
-    } else if (prof && !w.desk) {
+    } else if (!p.local && prof && !w.desk) {
       live = '[Terminal currently disconnected]\n';
     }
     if (store.settings.aiAgentMode && prof && prof.type !== 'desktop') live = '[AGENT MODE]\n' + live;
     try {
+      if (!this.byId.has(c.id) || stopVersion !== c.stopVersion || !c.busy) return;
       await AISend(c.id, c.provider, store.settings.aiModels[c.provider] || this.modelSel.value || '', live + text, context);
     } catch (e) {
       this.note(c, t('Gagal mengirim: ') + String(e), true);
@@ -351,19 +481,29 @@ export class AIPanel {
     }
   }
 
-  private stop() {
+  private async stop() {
     const c = this.chat();
     if (!c) return;
-    AIStop(c.id);
+    c.pendingAction = undefined;
+    const version = ++c.stopVersion;
+    const count = c.items.length;
     for (const [reqId, resolve] of this.approvals) {
       const item = this.findTool(reqId);
       if (item && item.chat === c) resolve(false);
     }
+    await AIStop(c.id);
+    if (this.byId.has(c.id) && c.stopVersion === version && c.items.length === count && c.busy) this.setBusy(c, false);
   }
 
   private note(c: Chat, text: string, error = false) {
     c.items.push({ kind: 'note', text, error });
     if (c === this.chat()) this.render();
+  }
+
+  private addText(c: Chat, text: string): Extract<Item, { kind: 'text' }> {
+    const item: Extract<Item, { kind: 'text' }> = { kind: 'text', text };
+    c.items.push(item);
+    return item;
   }
 
   // ---------- CLI output ----------
@@ -381,7 +521,7 @@ export class AIPanel {
     switch (ev.type) {
       case 'assistant':
         for (const part of ev.message?.content || []) {
-          if (part.type === 'text' && part.text?.trim()) c.items.push({ kind: 'text', text: part.text });
+          if (part.type === 'text' && typeof part.text === 'string' && part.text.trim()) this.addText(c, part.text);
         }
         break;
       case 'result': {
@@ -395,7 +535,7 @@ export class AIPanel {
         c.usage.cost += cost >= c.lastCost ? cost - c.lastCost : cost;
         c.lastCost = cost;
         if (ev.is_error && ev.result) this.note(c, String(ev.result), true);
-        this.setBusy(c, false);
+        this.setBusy(c, false, !ev.is_error);
         break;
       }
     }
@@ -403,7 +543,7 @@ export class AIPanel {
 
   private onOpenAI(c: Chat, ev: any) {
     switch (ev.type) {
-      case 'oa.text': c.items.push({ kind: 'text', text: ev.text }); break;
+      case 'oa.text': this.addText(c, String(ev.text ?? '')); break;
       case 'oa.usage': {
         const u = ev.usage || {};
         const cached = u.prompt_tokens_details?.cached_tokens || 0;
@@ -413,7 +553,7 @@ export class AIPanel {
         c.usage.turns++;
         break;
       }
-      case 'oa.done': this.setBusy(c, false); break;
+      case 'oa.done': this.setBusy(c, false, true); break;
     }
   }
 
@@ -425,7 +565,7 @@ export class AIPanel {
         if (u.sessionUpdate === 'agent_message_chunk' && u.content?.type === 'text' && u.content.text) {
           const last = c.items[c.items.length - 1];
           if (last && last.kind === 'text' && last === c.stream) last.text += u.content.text;
-          else { c.stream = { kind: 'text', text: u.content.text }; c.items.push(c.stream); }
+          else { c.stream = this.addText(c, u.content.text); }
         } else if (u.sessionUpdate === 'tool_call') {
           c.stream = null; // text after a tool call is a new message
         }
@@ -444,7 +584,7 @@ export class AIPanel {
         c.usage.turns++;
         if (ev.result?.stopReason === 'refusal') this.note(c, t('Model menolak menjawab permintaan ini.'), true);
         else if (ev.result?.stopReason === 'max_tokens' || ev.result?.stopReason === 'max_turn_requests') this.note(c, t('Jawaban terpotong karena batas model.'), true);
-        this.setBusy(c, false);
+        this.setBusy(c, false, !['refusal', 'max_tokens', 'max_turn_requests', 'cancelled'].includes(ev.result?.stopReason));
         break;
       }
     }
@@ -454,7 +594,7 @@ export class AIPanel {
     switch (ev.type) {
       case 'item.completed': {
         const it = ev.item || {};
-        if (it.type === 'agent_message' && it.text) c.items.push({ kind: 'text', text: it.text });
+        if (it.type === 'agent_message' && it.text) this.addText(c, String(it.text));
         else if (it.type === 'command_execution') this.note(c, t('Codex menjalankan perintah di komputer lokal (bukan server): {0}', it.command), true);
         else if (it.type === 'mcp_tool_call' && it.status === 'failed' && it.error?.message) this.note(c, t('Alat gagal: ') + it.error.message, true);
         else if (it.type === 'error' && it.message) this.note(c, it.message, true);
@@ -488,24 +628,52 @@ export class AIPanel {
     const f = this.findTool(reqId);
     if (f && (f.item.status === 'running' || f.item.status === 'approval')) {
       f.item.status = 'cancelled';
+      this.paneStatus(f.chat, f.chat.busy ? t('AI sedang bekerja…') : '');
       if (f.chat === this.chat()) this.render();
     }
   }
 
-  private async onTool(ev: { reqId: string; chatId: string; name: string; args: any }) {
+  private async onTool(ev: { reqId: string; chatId: string; name: string; args: unknown }) {
     const c = this.byId.get(ev.chatId);
     const reply = (text: string, isError = false) => AIToolResult(ev.reqId, isError, text);
     if (!c) { reply(t('Chat tidak ditemukan'), true); return; }
-    const args = typeof ev.args === 'string' ? JSON.parse(ev.args || '{}') : (ev.args || {});
+    let raw: unknown;
+    try { raw = typeof ev.args === 'string' ? JSON.parse(ev.args || '{}') : (ev.args || {}); }
+    catch { reply('Invalid tool arguments: expected JSON.', true); return; }
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) { reply('Invalid tool arguments: expected object.', true); return; }
+    const args = raw as Record<string, unknown>;
+    if (c.pane.local && !DOC_TOOLS.has(ev.name)) {
+      c.items.push({ kind: 'tool', reqId: ev.reqId, name: ev.name, args, status: 'error', output: LOCAL_ONLY, open: false });
+      this.refresh(c);
+      reply(LOCAL_ONLY, true);
+      return;
+    }
     const item: Extract<Item, { kind: 'tool' }> = { kind: 'tool', reqId: ev.reqId, name: ev.name, args, status: 'running', output: '', open: false };
     c.items.push(item);
-    if (!c.work.connected && c.work !== c.pane) c.work = c.pane;
-    const p = c.work;
-    if (!p.connected || !p.term) {
+    if (c.pendingAction && ev.name !== 'get_document' && ev.name !== 'list_documents') {
+      item.status = 'denied';
+      item.output = 'This writing action returns its result in chat. Use only document read tools.';
+      this.refresh(c);
+      reply(item.output, true);
+      return;
+    }
+    if (!c.work.connected && c.work !== c.pane && !DOC_TOOLS.has(ev.name)) c.work = c.pane;
+    const p = DOC_TOOLS.has(ev.name) ? c.pane : c.work;
+    if (!DOC_TOOLS.has(ev.name) && (!p.connected || !p.term)) {
       item.status = 'error'; item.output = t('Terminal tidak terhubung');
       this.refresh(c);
       reply('The terminal is not connected to the server right now.', true);
       return;
+    }
+    let doc: OpenDocument | undefined;
+    if (DOC_TOOLS.has(ev.name) && ev.name !== 'list_documents' && !(ev.name === 'write_document' && args.mode === 'new')) {
+      try { doc = findDocument(c, args); }
+      catch (e) {
+        item.status = 'error'; item.output = errMsg(e);
+        this.refresh(c);
+        reply(item.output, true);
+        return;
+      }
     }
     const isRead = READ_TOOLS.has(ev.name);
     const agent = store.settings.aiAgentMode;
@@ -515,9 +683,11 @@ export class AIPanel {
       this.refresh(c);
       if (!store.settings.aiVisible) this.toggle(true);
       const decision = await this.askApproval(c, item, danger);
+      if (!this.byId.has(c.id)) return;
       if ((item.status as ToolStatus) === 'cancelled') return; // CLI gave up meanwhile
       if (decision === false) {
         item.status = 'denied';
+        this.paneStatus(c, c.busy ? t('AI sedang bekerja…') : '');
         this.refresh(c);
         reply('The user denied this action. Do not retry it; ask the user how to proceed.', true);
         return;
@@ -528,20 +698,21 @@ export class AIPanel {
       }
       item.status = 'running';
     }
-    this.paneStatus(c, `AI: ${toolLabel(ev.name)}${ev.name === 'run_command' ? ' — ' + String(args.command).slice(0, 80) : ''}`);
+    this.paneStatus(c, `AI: ${toolLabel(ev.name)}${ev.name === 'run_command' ? ' — ' + String(args.command).slice(0, 80) : ''}`, DOC_TOOLS.has(ev.name));
     this.refresh(c);
     try {
       if (agent && ['read_screen', 'run_command', 'send_keys', 'wait_for_screen'].includes(ev.name)) hooks.revealPane(p);
-      const out = await this.execTool(c, p, ev.name, args);
+      const out = DOC_TOOLS.has(ev.name) ? await documentTool(c, ev.name, args, doc) : await this.execTool(c, p, ev.name, args);
       item.status = 'done';
       item.output = out;
       reply(out || '(no output)');
     } catch (e) {
       item.status = 'error';
-      item.output = String((e as any)?.message ?? e);
+      item.output = errMsg(e);
       reply(item.output, true);
     }
-    this.paneStatus(c, c.busy ? t('AI sedang bekerja…') : '');
+    if (!this.byId.has(c.id)) return;
+    this.paneStatus(c, c.busy ? t('AI sedang bekerja…') : '', DOC_TOOLS.has(ev.name));
     this.refresh(c);
   }
 
@@ -560,9 +731,10 @@ export class AIPanel {
           h('button', { class: 'btn primary' + (danger ? ' danger' : ''), onclick: () => done(true) }, t('Izinkan'))));
       const agent = store.settings.aiAgentMode;
       if (!agent) {
-        if (danger) hooks.revealPane(c.work);
-        c.work.el.append(bar);
-        this.paneStatus(c, t('AI menunggu izin Anda'));
+        const target = this.approvalPane(c, item.name);
+        if (danger && !DOC_TOOLS.has(item.name)) hooks.revealPane(target);
+        target.el.append(bar);
+        this.paneStatus(c, t('AI menunggu izin Anda'), DOC_TOOLS.has(item.name));
       }
       const done = (v: boolean | 'all') => {
         this.approvals.delete(item.reqId);
@@ -576,11 +748,30 @@ export class AIPanel {
     });
   }
 
-  private paneStatus(c: Chat, text: string) {
-    for (const t of c.terminals) if (t !== c.work) t.el.querySelector('.ai-badge')?.remove();
-    let badge = c.work.el.querySelector<HTMLElement>('.ai-badge');
+  private approvalPane(c: Chat, name = ''): Pane {
+    if (c.pane.local || DOC_TOOLS.has(name)) {
+      const active = hooks.activePane();
+      if (active?.editorSrc === c.pane && active.editor?.peekEditor?.()) return active;
+      if (c.document && documentPanes(c.pane).includes(c.document.pane)) return c.document.pane;
+      return c.pane;
+    }
+    return c.work;
+  }
+
+  private paneStatus(c: Chat, text: string, documentTool = false) {
+    const target = this.approvalPane(c, documentTool ? 'get_document' : '');
+    if (c.badgePane && (c.badgePane !== target || !text)) {
+      c.badgePane.el.querySelector('.ai-badge')?.remove();
+      if (c.badgePane !== c.pane) c.badgePane.el.classList.remove('ai-active');
+      c.badgePane = undefined;
+    }
+    for (const p of c.terminals) if (p !== target) p.el.querySelector('.ai-badge')?.remove();
+    if (c.document && c.document.pane !== target) c.document.pane.el.querySelector('.ai-badge')?.remove();
+    let badge = target.el.querySelector<HTMLElement>('.ai-badge');
     if (!text) { badge?.remove(); return; }
-    if (!badge) { badge = h('div', { class: 'ai-badge' }); c.work.el.append(badge); }
+    c.badgePane = target;
+    if (target !== c.pane) target.el.classList.toggle('ai-active', c.busy);
+    if (!badge) { badge = h('div', { class: 'ai-badge' }); target.el.append(badge); }
     badge.textContent = text;
   }
 
@@ -625,7 +816,7 @@ export class AIPanel {
     return ed;
   }
 
-  private async execTool(c: Chat, p: Pane, name: string, a: any): Promise<string> {
+  private async execTool(c: Chat, p: Pane, name: string, a: Record<string, unknown>): Promise<string> {
     switch (name) {
       case 'open_terminal': {
         let dir = String(a.directory || '');
@@ -698,7 +889,7 @@ export class AIPanel {
         return waitForScreen(p, String(a.until_text || ''), clamp(Number(a.seconds) || 30, 1, 300), clamp(Number(a.stable_ms) || 2000, 500, 30000));
       case 'list_dir': {
         const res = await ListDir(p.sessionId, String(a.path || '~'));
-        const rows = (res.entries || []).map((e: any) =>
+        const rows = (res.entries || []).map(e =>
           `${e.isDir ? 'd' : '-'} ${e.mode} ${String(e.isDir ? '' : fmtSize(e.size)).padStart(8)}  ${new Date(e.modTime * 1000).toISOString().slice(0, 16)}  ${e.name}${e.isDir ? '/' : ''}`);
         if (store.settings.aiAgentMode) await this.showCommand(c, p, `ls -la -- ${quotePath(res.path)}`);
         return `${res.path}\n${rows.join('\n') || '(kosong)'}`;
@@ -733,7 +924,8 @@ export class AIPanel {
 
     const nodes: HTMLElement[] = [];
     if (!c || c.items.length === 0) {
-      nodes.push(h('div', { class: 'ai-empty', html: t(`
+      const documentHelp = documentEmptyState(this.activeDocument(), !!this.pane?.local);
+      nodes.push(documentHelp ?? h('div', { class: 'ai-empty', html: t(`
         <b>Asisten AI</b><br>
         Tanyakan apa saja seperti chat biasa. Jika permintaan Anda butuh server, AI akan <b>meminta izin</b> dulu sebelum
         membaca layar/file, menjalankan perintah (terlihat langsung di terminal), menulis file, atau mengetik ke aplikasi
@@ -753,6 +945,7 @@ export class AIPanel {
       if (c.busy) nodes.push(h('div', { class: 'ai-thinking' }, h('span', { class: 'ai-dots' }), t('AI sedang bekerja…')));
     }
     const atBottom = this.list.scrollHeight - this.list.scrollTop - this.list.clientHeight < 40;
+    closeContextMenuWithin(this.list);
     this.list.replaceChildren(...nodes);
     if (atBottom || c?.busy) this.list.scrollTop = this.list.scrollHeight;
   }
@@ -760,7 +953,11 @@ export class AIPanel {
   private renderItem(it: Item): HTMLElement {
     switch (it.kind) {
       case 'user': return h('div', { class: 'ai-msg user' }, it.text);
-      case 'text': return h('div', { class: 'ai-msg bot', html: markdown(it.text) });
+      case 'text': return renderTextResult(it, {
+        activeDocument: () => this.activeDocument(),
+        busy: this.busy(),
+        render: () => this.render(),
+      });
       case 'note': return h('div', { class: 'ai-note' + (it.error ? ' error' : '') }, it.text);
       case 'tool': {
         const statusText: Record<ToolStatus, string> = {
@@ -796,15 +993,16 @@ export class AIPanel {
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n));
 
-function summarize(name: string, a: any, max: number): string {
+function summarize(name: string, a: Record<string, unknown>, max: number): string {
+  if (DOC_TOOLS.has(name)) return summarizeDocumentTool(name, a, max);
   let s: string;
   switch (name) {
     case 'run_command': case 'run_background': s = String(a.command ?? ''); break;
     case 'send_keys': s = String(a.keys ?? ''); break;
     case 'write_file': s = `${a.path}\n────\n${String(a.content ?? '')}`; break;
     case 'read_file': case 'list_dir': s = String(a.path ?? ''); break;
-    case 'read_screen': s = a.history_lines ? t('layar + {0} baris riwayat', a.history_lines) : t('layar saat ini'); break;
-    case 'wait_for_screen': s = a.until_text ? t('tunggu sampai muncul "{0}" (maks {1} dtk)', a.until_text, a.seconds || 30) : t('tunggu layar berhenti berubah (maks {0} dtk)', a.seconds || 30); break;
+    case 'read_screen': s = a.history_lines ? t('layar + {0} baris riwayat', String(a.history_lines)) : t('layar saat ini'); break;
+    case 'wait_for_screen': s = a.until_text ? t('tunggu sampai muncul "{0}" (maks {1} dtk)', String(a.until_text), String(a.seconds || 30)) : t('tunggu layar berhenti berubah (maks {0} dtk)', String(a.seconds || 30)); break;
     default: s = JSON.stringify(a);
   }
   return s.length > max ? s.slice(0, max) + '…' : s;
@@ -950,23 +1148,6 @@ async function waitForScreen(p: Pane, until: string, seconds: number, stableMs: 
     await sleep(300);
   }
   return `Waited ${seconds}s${until ? ` but "${until}" did not appear` : ' (screen kept changing)'}. Screen:\n` + await readScreen(p, 0);
-}
-
-/** Very small Markdown subset: code blocks, inline code, bold, lists, paragraphs. */
-function markdown(src: string): string {
-  const blocks = src.split(/```/);
-  return blocks.map((b, i) => {
-    if (i % 2 === 1) {
-      const code = b.replace(/^[a-zA-Z0-9_-]*\n/, '');
-      return `<pre class="ai-code">${esc(code.replace(/\n$/, ''))}</pre>`;
-    }
-    return esc(b)
-      .replace(/`([^`\n]+)`/g, '<code>$1</code>')
-      .replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>')
-      .replace(/^#{1,6} (.+)$/gm, '<b>$1</b>')
-      .replace(/^\s*[-*] (.+)$/gm, '• $1')
-      .replace(/\n/g, '<br>');
-  }).join('');
 }
 
 /** Form for one OpenAI-compatible provider. Resolves true when saved. */

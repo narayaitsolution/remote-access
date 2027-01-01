@@ -347,6 +347,23 @@ input, select, textarea { font: inherit; color: var(--text); }
 .ed-st-btn { background: none; border: 0; color: inherit; font: inherit; padding: 0 6px; cursor: pointer; }
 .ed-st-btn:hover { background: #ffffff26; }
 .ed-crumb .btn.small { margin-left: 4px; }
+.ed-menus { display: flex; flex: none; gap: 0; }
+.ed-menus .ed-st-btn { padding: 3px 5px; }
+.ed-crumb { overflow-x: auto; scrollbar-width: thin; }
+.ed-crumb .ed-path { min-width: 0; }
+.ed-st-btn:focus-visible, .ctx-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.ctx-menu { max-height: calc(100vh - 8px); max-width: calc(100vw - 8px); overflow: auto; }
+.ed-bookmark { background: var(--accent); border-radius: 50%; width: 10px !important; height: 10px !important; margin: 4px; }
+.ed-find-options { display: flex; gap: 10px; flex-wrap: wrap; }
+.ed-find-results { max-height: 38vh; overflow: auto; }
+.ed-find-results section { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
+.ed-find-results button { text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; }
+.picker-local { text-align: left; width: 100%; background: transparent; color: var(--text); font: inherit; }
+.picker-local .picker-name, .picker-local .picker-sub { display: block; }
+.picker-documents { border-top: 1px solid var(--border); padding-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+.picker-recent { width: 100%; display: flex; flex-direction: column; align-items: flex-start; overflow: hidden; }
+.picker-recent button { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dot.st-explorer { background: var(--accent); }
 .btn.small.ghost { background: transparent; border-color: transparent; color: var(--text-3); }
 .btn.small.ghost:hover { color: var(--text); border-color: var(--border); }
 .btn.small.ghost.on { color: var(--text); border-color: var(--border); background: var(--bg-3, #ffffff10); }

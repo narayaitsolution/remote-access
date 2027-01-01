@@ -1,9 +1,10 @@
 // SFTP file browser on the left. Follows the focused terminal's directory by default.
 import {
-  AppForFile, CancelTransfer, Chmod, CreateFile, DownloadDialog, EditLocally, Info, ListDir, Mkdir, OpenLocalFolder,
-  Remove, Rename, StopLocalEdit, Upload, UploadDialog,
+  CancelTransfer, Chmod, CreateFile, DownloadDialog, EditLocally, Info, ListDir, Mkdir, OpenLocalFolder,
+  Remove, Rename, Upload, UploadDialog, LocalPath,
 } from '../wailsjs/go/main/App';
-import { extOf, OFFICE_EXT } from './viewers';
+import { extOf, OFFICE_EXT, opensExternally } from './viewers';
+import { localFileMenu, openLocalFile } from './localopen';
 import { fileIcon, loadIcons } from './fileicons';
 import { ClipboardSetText, EventsOn, OnFileDrop } from '../wailsjs/runtime/runtime';
 import { icons } from './icons';
@@ -11,6 +12,7 @@ import type { Pane } from './pane';
 import { hooks, saveSettingsSoon, store } from './state';
 import { t } from './i18n';
 import { keyOf, matchKey } from './keys';
+import { RemoteEdits } from './remoteedit';
 import {
   confirmDialog, contextMenu, errMsg, fmtDate, fmtSize, h, isModalOpen, promptText, toast, type MenuItem,
 } from './ui';
@@ -22,8 +24,10 @@ interface Xfer {
   index: number; count: number; batch: string;
 }
 
-const join = (dir: string, name: string) => (dir === '/' ? '' : dir.replace(/\/+$/, '')) + '/' + name;
-const parent = (p: string) => p.replace(/\/+$/, '').replace(/\/[^/]*$/, '') || '/';
+export const joinPath = (dir: string, name: string) => (dir === '/' ? '' : dir.replace(/\/+$/, '')) + '/' + name;
+export const parentPath = (p: string) => p.replace(/\/+$/, '').replace(/\/[^/]*$/, '') || '/';
+const join = joinPath;
+const parent = parentPath;
 const shq = (s: string) => "'" + s.replace(/'/g, `'\\''`) + "'";
 
 export class Sidebar {
@@ -40,6 +44,7 @@ export class Sidebar {
   private anchor = -1;
   private loading = false;
   private loadSeq = 0;
+  private localMenuSeq = 0;
   private xfers = new Map<string, { data: Xfer; el: HTMLElement }>();
   /** Column the listing is sorted by (folders always come first). */
   private sortKey: 'name' | 'time' = 'name';
@@ -82,7 +87,9 @@ export class Sidebar {
 
     OnFileDrop((x, y, paths) => this.onDrop(x, y, paths), true);
     EventsOn('xfer', (x: Xfer) => this.onXfer(x));
-    EventsOn('localEdit', (le: any) => this.onLocalEdit(le));
+    new RemoteEdits(this.xferBox, remote => {
+      if (parentDir(remote) === this.path) this.refresh();
+    });
     setInterval(() => this.followTick(), 1500);
   }
 
@@ -113,13 +120,16 @@ export class Sidebar {
   }
 
   /** Called whenever the focused pane or its connection state changes. */
-  bind(p: Pane) {
+  bind(p: Pane, documentFolder?: string) {
     const changed = this.pane !== p;
     this.pane = p;
+    const folderChanged = documentFolder !== undefined && documentFolder !== this.documentFolder;
+    if (documentFolder !== undefined) this.documentFolder = documentFolder;
+    if (folderChanged) p.sb.path = documentFolder;
     this.followBtn.classList.toggle('on', p.sb.follow);
-    this.followBtn.classList.toggle('hidden', !!p.desk);
+    this.followBtn.classList.toggle('hidden', !!p.desk || p.local);
     if (p.connected) {
-      if (changed || this.boundSession !== p.sessionId) {
+      if (changed || folderChanged || this.boundSession !== p.sessionId) {
         this.boundSession = p.sessionId;
         this.path = '';
         this.navigate(p.sb.path || '', false);
@@ -131,6 +141,7 @@ export class Sidebar {
     }
   }
   private boundSession = '';
+  private documentFolder = '';
 
   private placeholder(msg: string) {
     this.path = '';
@@ -138,6 +149,11 @@ export class Sidebar {
     this.selected.clear();
     this.pathInput.value = '';
     this.list.replaceChildren(h('div', { class: 'sb-empty' }, msg));
+    const pane = this.pane;
+    if (pane?.state === 'picker') this.list.append(h('button', { class: 'btn small', onclick: () => {
+      pane.sidebarLocal = true;
+      this.bind(hooks.localPane());
+    } }, t('Lihat file di komputer ini')));
   }
 
   private setFollow(on: boolean) {
@@ -149,7 +165,7 @@ export class Sidebar {
 
   private async followTick(force = false) {
     const p = this.pane;
-    if (!p || !p.connected || !p.sb.follow || !store.settings.sidebarVisible) return;
+    if (!p || p.local || !p.connected || !p.sb.follow || !store.settings.sidebarVisible) return;
     if (!force && (document.hidden || this.loading)) return;
     try {
       const info = await Info(p.sessionId);
@@ -179,11 +195,11 @@ export class Sidebar {
       if (!samePath) { this.selected.clear(); this.anchor = -1; }
       else for (const n of [...this.selected]) if (!this.entries.some(e => e.name === n)) this.selected.delete(n);
       await loadIcons(this.entries.concat([{ name: '..', isDir: true } as Entry]));
-      if (seq !== this.loadSeq) return false;
+      if (seq !== this.loadSeq || p !== this.pane) return false;
       this.render();
       return true;
     } catch (e) {
-      if (seq !== this.loadSeq) return false;
+      if (seq !== this.loadSeq || p !== this.pane) return false;
       if (p.desk && !this.path) { // nobody signed in there yet: try again by itself
         this.placeholder(errMsg(e));
         setTimeout(() => { if (seq === this.loadSeq && p === this.pane && p.connected && !this.path) void this.navigate('', false); }, 5000);
@@ -293,47 +309,35 @@ export class Sidebar {
   private open(e: Entry) {
     if (e.isDir) { this.navigate(join(this.path, e.name)); return; }
     if (!this.pane?.connected) return;
-    // Word/Excel/PowerPoint: edit in the Windows application, synced back on save.
-    if (OFFICE_EXT.has(extOf(e.name))) { this.openWithApp(e); return; }
+    if (this.pane.local) {
+      const pane = this.pane;
+      const seq = this.loadSeq;
+      const current = () => pane === this.pane && pane.connected && seq === this.loadSeq && store.settings.sidebarVisible;
+      void openLocalFile(join(this.path, e.name), e.name, current);
+      return;
+    }
+    if (opensExternally(e.name)) { this.openWithApp(e); return; }
     hooks.openEditor(this.pane, join(this.path, e.name));
   }
 
-  /** Opens a file in its Windows program; every save there is uploaded back. */
   private async openWithApp(e: Entry) {
     const id = this.need();
     if (!id) return;
+    const remote = join(this.path, e.name);
     try {
-      const le = await EditLocally(id, join(this.path, e.name));
-      toast(t('{0} dibuka di {1}. Setiap kali disimpan, file otomatis di-upload ke server.', e.name, le.app), 'success');
+      await EditLocally(id, remote);
     } catch (err) {
-      const msg = String(err);
-      if (msg.startsWith('noapp:') && OFFICE_EXT.has(extOf(e.name))) {
+      const msg = errMsg(err);
+      if (msg.startsWith('confirm:')) {
+        const ok = await confirmDialog(t('File hanya dapat diunduh'), msg.slice('confirm:'.length), 'Download');
+        if (ok) await DownloadDialog(id, [remote]).catch(error => toast(t('Download gagal: ') + errMsg(error), 'error'));
+      } else if (msg.startsWith('noapp:') && OFFICE_EXT.has(extOf(e.name))) {
         const ok = await confirmDialog(t('Aplikasi Office belum ada'), t('{0}. Pasang LibreOffice (gratis) sekarang?', msg.slice(6)), t('Pasang…'));
         if (ok) hooks.showSetup('office');
       } else {
         toast(t('Tidak bisa membuka {0}: {1}', e.name, errMsg(err)), 'error');
       }
     }
-  }
-
-  private localEdits = new Map<string, HTMLElement>();
-  private onLocalEdit(le: { id: string; name: string; app: string; state: string; error: string; lastSync: number; remote: string }) {
-    let el = this.localEdits.get(le.id);
-    if (le.state === 'closed') { el?.remove(); this.localEdits.delete(le.id); return; }
-    if (!el) { el = h('div', { class: 'xfer local' }); this.localEdits.set(le.id, el); this.xferBox.prepend(el); }
-    const when = le.lastSync ? new Date(le.lastSync * 1000).toLocaleTimeString() : '';
-    const status = le.state === 'editing' ? t('Sedang diedit di {0} — simpan di sana untuk upload otomatis', le.app)
-      : le.state === 'syncing' ? t('Mengupload perubahan…')
-      : le.state === 'synced' ? t('Tersimpan ke server {0}', when)
-      : t('Gagal upload: ') + le.error;
-    if (le.state === 'synced') { toast(t('{0} tersimpan ke server', le.name), 'success'); if (parentDir(le.remote) === this.path) this.refresh(); }
-    if (le.state === 'error') toast(t('Gagal upload {0}: {1}', le.name, le.error), 'error');
-    el.className = 'xfer local ' + (le.state === 'error' ? 'error' : le.state === 'synced' ? 'done' : '');
-    el.replaceChildren(
-      h('div', { class: 'xfer-head' }, h('span', { class: 'xfer-icon', html: icons.rename }),
-        h('span', { class: 'xfer-name', title: le.remote }, le.name),
-        h('button', { class: 'btn small', title: t('Berhenti memantau file ini'), onclick: () => StopLocalEdit(le.id) }, t('Selesai'))),
-      h('div', { class: 'xfer-status', title: status }, status));
   }
 
   private selPaths(): string[] {
@@ -344,6 +348,16 @@ export class Sidebar {
     const is = (id: string) => matchKey(e, keyOf(id));
     if (isModalOpen() || !this.entries.length && !is('file_up') && !is('file_refresh')) return;
     const idx = this.anchor;
+    if (this.pane?.local && (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10'))) {
+      const entry = this.entries[idx];
+      if (entry) {
+        const rect = this.list.querySelector('.sel')?.getBoundingClientRect() ?? this.list.getBoundingClientRect();
+        e.preventDefault();
+        e.stopPropagation();
+        void this.rowMenu(rect.left, rect.bottom, entry);
+      }
+      return;
+    }
     const move = (d: number) => {
       const i = Math.max(0, Math.min(this.entries.length - 1, idx + d));
       this.anchor = i;
@@ -457,18 +471,23 @@ export class Sidebar {
     this.pane.focus();
   }
 
-  private rowMenu(x: number, y: number, e: Entry) {
+  private async rowMenu(x: number, y: number, e: Entry) {
+    const localPane = this.pane?.local ? this.pane : null;
+    const menuSeq = ++this.localMenuSeq;
     const multi = this.selected.size > 1;
     const full = join(this.path, e.name);
     const items: MenuItem[] = [];
     if (e.isDir && !multi) items.push({ label: t('Buka'), icon: icons.folder, action: () => this.navigate(full) });
-    if (!e.isDir && !multi) {
+    if (!e.isDir && !multi && localPane) {
+      const seq = this.loadSeq;
+      const current = () => localPane === this.pane && localPane.connected && seq === this.loadSeq && store.settings.sidebarVisible;
+      items.push(...await localFileMenu(full, e.name, current));
+      if (!current() || menuSeq !== this.localMenuSeq || !this.selected.has(e.name)) return;
+    } else if (!e.isDir && !multi) {
       const office = OFFICE_EXT.has(extOf(e.name));
       items.push({ label: office ? t('Buka (edit di aplikasi Windows)') : t('Buka'), icon: icons.rename, hint: 'Double-click', action: () => this.open(e) });
       if (office) items.push({ label: t('Buka sebagai teks di editor'), icon: icons.file, action: () => this.pane && hooks.openEditor(this.pane, full) });
       else items.push({ label: t('Buka dengan aplikasi Windows'), icon: icons.file, action: async () => {
-        const app = await AppForFile(e.name);
-        if (!app) { toast(t('Tidak ada aplikasi Windows untuk file .{0}', extOf(e.name) || t('(tanpa ekstensi)')), 'error'); return; }
         this.openWithApp(e);
       } });
     }
@@ -478,7 +497,7 @@ export class Sidebar {
       { label: multi ? t('Hapus {0} item', this.selected.size) : t('Hapus'), icon: icons.trash, hint: keyOf('file_delete'), action: () => this.remove() },
       { sep: true },
       { label: t('Salin path'), icon: icons.copy, action: () => this.copyText(multi ? this.selPaths().join('\r\n') : full) },
-      ...(this.pane?.desk ? [] : [
+      ...(this.pane?.desk || this.pane?.local ? [] : [
         { label: t('Ubah izin (chmod)…'), disabled: multi, action: () => this.chmod(e) },
         { label: t('Buka di terminal'), icon: icons.follow, disabled: multi, action: () => this.cdInTerminal(e.isDir ? full : this.path) },
       ]),
@@ -488,11 +507,12 @@ export class Sidebar {
         { label: t('Upload file ke sini…'), icon: icons.upload, action: () => this.upload(false, full) },
         { label: t('Upload folder ke sini…'), icon: icons.upload, action: () => this.upload(true, full) });
     }
-    contextMenu(x, y, items);
+    contextMenu(x, y, items, localPane !== null);
   }
 
   private blankMenu(x: number, y: number) {
     if (!this.pane?.connected) return;
+    if (this.pane.local) this.localMenuSeq++;
     contextMenu(x, y, [
       { label: t('Upload file…'), icon: icons.upload, action: () => this.upload(false) },
       { label: t('Upload folder…'), icon: icons.upload, action: () => this.upload(true) },
@@ -501,13 +521,23 @@ export class Sidebar {
       { label: t('Folder baru'), icon: icons.folderPlus, action: () => this.newFolder() },
       { sep: true },
       { label: t('Salin path folder ini'), icon: icons.copy, action: () => this.copyText(this.path) },
-      ...(this.pane.desk ? [] : [{ label: t('Buka di terminal'), icon: icons.follow, action: () => this.cdInTerminal(this.path) }]),
+      ...(this.pane.desk || this.pane.local ? [] : [{ label: t('Buka di terminal'), icon: icons.follow, action: () => this.cdInTerminal(this.path) }]),
       { label: 'Refresh', icon: icons.refresh, hint: keyOf('file_refresh'), action: () => this.refresh(true) },
     ]);
   }
 
   // ---------- drag & drop from Explorer ----------
   private onDrop(x: number, y: number, paths: string[]) {
+    const target = document.elementFromPoint(x, y);
+    const pane = hooks.allPanes().find(p => p.el.contains(target));
+    if (pane && (pane.state === 'editor' || pane.state === 'picker')) {
+      hooks.focusPane(pane);
+      void (async () => {
+        for (const path of paths) await hooks.openEditor(hooks.localPane(), await LocalPath(path));
+      })().catch(e => toast(errMsg(e), 'error'));
+      return;
+    }
+    if (!target || !this.list.contains(target)) return;
     const id = this.need();
     if (!id || !paths?.length) return;
     let dir = this.path;

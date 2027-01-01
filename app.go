@@ -30,9 +30,14 @@ type App struct {
 	cfgMu  sync.Mutex
 	cfg    Config
 	cfgErr string
+	backup editorBackupLock
 
-	sessMu   sync.Mutex
-	sessions map[string]*Session
+	sessMu       sync.Mutex
+	sessions     map[string]*Session
+	sessStopping bool
+	startupFiles []string
+	findMu       sync.Mutex
+	finds        map[string]*findRequest
 
 	hostMu   sync.Mutex
 	hostWait map[string]chan bool
@@ -40,6 +45,8 @@ type App struct {
 	xferMu sync.Mutex
 	xfers  map[string]*Transfer
 	busyXf sync.WaitGroup // running upload/download batches (tests wait on it)
+
+	localEdits localEditManager
 
 	ai aiState
 
@@ -53,7 +60,8 @@ type App struct {
 
 func NewApp() *App {
 	return &App{sessions: map[string]*Session{}, hostWait: map[string]chan bool{}, xfers: map[string]*Transfer{},
-		ai: aiState{chats: map[string]*aiChat{}, pending: map[string]chan aiToolResult{}}}
+		startupFiles: startupPaths(os.Args[1:]),
+		ai:           aiState{chats: map[string]*aiChat{}, pending: map[string]chan aiToolResult{}}}
 }
 
 func (a *App) startup(ctx context.Context) {
@@ -75,15 +83,27 @@ func (a *App) startup(ctx context.Context) {
 }
 
 func (a *App) shutdown(ctx context.Context) {
+	a.backup.stop()
+	a.findMu.Lock()
+	for _, req := range a.finds {
+		req.cancel()
+	}
+	a.findMu.Unlock()
 	a.shutdownAI()
 	a.host.mu.Lock()
 	a.stopHostLocked()
 	a.host.mu.Unlock()
 	a.sessMu.Lock()
-	defer a.sessMu.Unlock()
+	a.sessStopping = true
+	sessions := make([]*Session, 0, len(a.sessions))
 	for _, s := range a.sessions {
+		sessions = append(sessions, s)
+	}
+	a.sessMu.Unlock()
+	for _, s := range sessions {
 		s.close()
 	}
+	a.stopLocalEdits()
 }
 
 func (a *App) emit(name string, data any) {
@@ -105,7 +125,18 @@ func (a *App) settings() Settings {
 func (a *App) session(id string) (*Session, error) {
 	a.sessMu.Lock()
 	defer a.sessMu.Unlock()
+	if a.sessStopping {
+		return nil, errors.New(L("aplikasi sedang ditutup", "application is shutting down"))
+	}
 	s, ok := a.sessions[id]
+	if !ok && id == "local" {
+		s = &Session{app: a, ID: id, state: stateConnected, closeCh: make(chan struct{})}
+		if a.sessions == nil {
+			a.sessions = map[string]*Session{}
+		}
+		a.sessions[id] = s
+		return s, nil
+	}
 	if !ok {
 		return nil, errors.New(L("sesi tidak ditemukan", "session not found"))
 	}
@@ -239,6 +270,7 @@ func (a *App) SaveSettings(s Settings) error {
 	if s.Keys == nil {
 		s.Keys = a.cfg.Settings.Keys
 	}
+	trimRecentFiles(&s)
 	a.cfg.Settings = s
 	return saveConfig(a.cfgPath, a.cfg)
 }
@@ -317,6 +349,9 @@ func (a *App) Connect(profileID, password string, savePassword bool, cols, rows 
 // does not mirror the original screen) starting in dir. Used by the AI agent
 // when the user's terminal is busy.
 func (a *App) ConnectSibling(srcID, dir string, cols, rows int) (string, error) {
+	if srcID == "local" {
+		return "", localShellError()
+	}
 	src, err := a.session(srcID)
 	if err != nil {
 		return "", err
@@ -379,6 +414,9 @@ func (a *App) Resize(id string, cols, rows int) {
 }
 
 func (a *App) Close(id string) {
+	if id == "local" {
+		return
+	}
 	a.sessMu.Lock()
 	s := a.sessions[id]
 	delete(a.sessions, id)
@@ -521,6 +559,7 @@ func (a *App) CancelTransfer(id string) {
 
 // OpenLocalFolder shows a downloaded folder in Explorer (or the system's file manager).
 func (a *App) OpenLocalFolder(dir string) {
+	dir = nativePath(dir)
 	if goruntime.GOOS != "windows" {
 		shellOpen(filepath.Clean(dir))
 		return
@@ -639,21 +678,25 @@ func (a *App) RunHidden(id, command string, timeoutSec int) (string, error) {
 
 // OpenFileForEdit reads a remote text file for the built-in editor.
 func (a *App) OpenFileForEdit(id, path string) (EditFile, error) {
+	return a.OpenFileWithEncoding(id, path, "")
+}
+
+func (a *App) OpenFileWithEncoding(id, path, encoding string) (EditFile, error) {
 	s, err := a.session(id)
 	if err != nil {
 		return EditFile{}, err
 	}
-	return s.readForEdit(path)
+	return s.readWithEncoding(path, encoding)
 }
 
 // SaveEditedFile writes the editor content and returns the new version stamp.
 // Errors starting with "conflict:" mean the file changed on the server meanwhile.
-func (a *App) SaveEditedFile(id, path, content, expectStamp string, force bool) (string, error) {
+func (a *App) SaveEditedFile(id, path, content, encoding, expectStamp string, force bool) (string, error) {
 	s, err := a.session(id)
 	if err != nil {
 		return "", errors.New(L("terminal untuk file ini sudah ditutup; buka lagi koneksinya", "the terminal for this file was closed; open the connection again"))
 	}
-	return s.saveFromEdit(path, content, expectStamp, force)
+	return s.saveEncoded(path, content, encoding, expectStamp, force)
 }
 
 // SetUnsavedCount is updated by the UI so closing the window can warn.
@@ -667,14 +710,25 @@ func (a *App) beforeClose(ctx context.Context) bool {
 	a.cfgMu.Lock()
 	n := a.unsaved
 	a.cfgMu.Unlock()
-	if n == 0 {
+	external := a.countLocalEditsAtExit()
+	if n == 0 && external == 0 {
 		return false
 	}
 	discard, cancel := L("Tutup tanpa menyimpan", "Close without saving"), L("Batal", "Cancel")
+	message := fmt.Sprintf(L("Ada %d file yang belum disimpan. Tutup aplikasi dan buang perubahannya?", "%d file(s) have unsaved changes. Close the app and discard them?"), n)
+	if external > 0 {
+		externalMessage := fmt.Sprintf(L("Ada %d file edit eksternal yang masih terbuka atau belum di-upload. Salinan lokal akan tersedia saat aplikasi dibuka lagi.", "%d external edits are still open or awaiting upload. The local copies will be available when the app opens again."), external)
+		if n == 0 {
+			discard = L("Tutup aplikasi", "Close app")
+			message = externalMessage
+		} else {
+			message += "\n\n" + externalMessage
+		}
+	}
 	res, err := runtime.MessageDialog(ctx, runtime.MessageDialogOptions{
 		Type:          runtime.QuestionDialog,
 		Title:         L("Perubahan belum disimpan", "Unsaved changes"),
-		Message:       fmt.Sprintf(L("Ada %d file yang belum disimpan. Tutup aplikasi dan buang perubahannya?", "%d file(s) have unsaved changes. Close the app and discard them?"), n),
+		Message:       message,
 		Buttons:       []string{discard, cancel},
 		DefaultButton: cancel,
 		CancelButton:  cancel,
@@ -692,10 +746,12 @@ func (a *App) RestartApp() error {
 	if err != nil {
 		return err
 	}
-	args := slices.DeleteFunc(slices.Clone(os.Args[1:]), func(s string) bool { return s == argAutostart }) // show the window
+	args := slices.DeleteFunc(slices.Clone(os.Args[1:]), func(s string) bool {
+		return s == argAutostart || !strings.HasPrefix(s, "-")
+	})
 	cmd := exec.Command(exe, args...)
 	cmd.Dir = filepath.Dir(exe)
-	if err := cmd.Start(); err != nil {
+	if err := a.restartWithEditorBackupReleased(cmd.Start); err != nil {
 		return err
 	}
 	a.SetUnsavedCount(0)

@@ -3,6 +3,10 @@
 // are replaced by the arguments. The language comes from Go (GetState: the
 // `language` setting, or the Windows display language when it is empty).
 import { EN } from './i18n-en';
+import { EN_EDITOR } from './i18n-en-editor';
+import { EN_EXPLORER } from './i18n-en-explorer';
+import { EN_REMOTEEDIT } from './i18n-en-remoteedit';
+import * as aiTexts from './i18n-en-ai';
 
 export type Lang = 'id' | 'en';
 let lang: Lang = 'id';
@@ -20,7 +24,7 @@ export function t(s: string, ...args: (string | number)[]): string { return tIn(
 export function tIn(l: Lang, s: string, ...args: (string | number)[]): string {
   let r = s;
   if (l === 'en') {
-    const en = EN[s];
+    const en = EN_EDITOR[s] ?? EN_EXPLORER[s] ?? aiTexts.EN_AI[s] ?? EN_REMOTEEDIT[s] ?? EN[s];
     if (en !== undefined) r = en;
     else if (!missing.has(s)) { missing.add(s); console.warn('i18n: no English text for', JSON.stringify(s)); }
   }

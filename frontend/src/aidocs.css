@@ -1,0 +1,42 @@
+.ai-doc-chip {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 3px 6px;
+  font-size: 12px;
+}
+
+.ai-doc-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ai-doc-actions, .ai-doc-result-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.ai-doc-result {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ai-doc-diff {
+  max-height: 260px;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+
+.ai-doc-diff-same { color: var(--text-2); }
+.ai-doc-diff-add { color: var(--ok); }
+.ai-doc-diff-remove { color: var(--danger); }
+
+.ai-doc-menu:focus-visible, .ctx-item[role="button"]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}

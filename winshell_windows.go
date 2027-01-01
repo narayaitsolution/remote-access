@@ -3,12 +3,16 @@
 package main
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"unsafe"
 
+	"github.com/go-ole/go-ole"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 )
@@ -56,6 +60,64 @@ func shellOpen(file string) error {
 	verb, _ := syscall.UTF16PtrFromString("open")
 	f, _ := syscall.UTF16PtrFromString(file)
 	return windows.ShellExecute(0, verb, f, nil, nil, windows.SW_SHOWNORMAL)
+}
+
+func validLocalOpenPath(file string) bool {
+	if strings.HasPrefix(file, `\\?\`) || strings.HasPrefix(file, `\\.\`) {
+		return false
+	}
+	if len(file) >= 2 && file[1] == ':' {
+		file = file[2:]
+	}
+	return !strings.ContainsAny(file, `:*?"<>|`)
+}
+
+func localOpenExtension(file string) string {
+	name := strings.TrimRight(filepath.Base(file), " .")
+	return strings.ToLower(filepath.Ext(name))
+}
+
+func platformLocalProgram(extension string) bool {
+	if extension == "" {
+		return false
+	}
+	for candidate := range strings.SplitSeq(os.Getenv("PATHEXT"), ";") {
+		if strings.EqualFold(strings.TrimSpace(candidate), extension) {
+			return true
+		}
+	}
+	return false
+}
+
+func localOpenExecutableBit(os.FileMode) bool { return false }
+
+func platformOpenLocalFile(file string, office bool) error {
+	filename, err := windows.UTF16PtrFromString(file)
+	if err != nil {
+		return err
+	}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	if err := ole.CoInitializeEx(0, ole.COINIT_APARTMENTTHREADED); err == nil {
+		defer ole.CoUninitialize()
+	}
+	const noUI, noAsync = 0x400, 0x100
+	info := shellExecuteInfo{mask: noUI | noAsync, file: filename, show: windows.SW_SHOWNORMAL}
+	info.size = uint32(unsafe.Sizeof(info))
+	proc := shell32.NewProc("ShellExecuteExW")
+	if ok, _, callErr := proc.Call(uintptr(unsafe.Pointer(&info))); ok != 0 {
+		return nil
+	} else if !errors.Is(callErr, windows.ERROR_NO_ASSOCIATION) {
+		return callErr
+	}
+	if office {
+		return fmt.Errorf(L("noapp:Tidak ada aplikasi di Windows untuk membuka file %s", "noapp:No Windows application can open %s files"), localOpenExtension(file))
+	}
+	verb, err := windows.UTF16PtrFromString("openas")
+	if err != nil {
+		return err
+	}
+	return windows.ShellExecute(0, verb, filename, nil, nil, windows.SW_SHOWNORMAL)
 }
 
 // refreshPath reloads PATH from the registry so programs installed while the

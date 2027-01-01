@@ -17,6 +17,7 @@ export const setupHooks = { changed: () => {} };
 
 /** Puts every setting back to its default (servers are kept), then restarts. */
 async function resetSettings() {
+  // RestartApp starts the replacement process before this one releases the backup.
   const unsaved = hooks.allPanes().filter(p => p.editor?.dirty).length;
   if (unsaved) { toast(t('Simpan dulu {0} file yang belum disimpan.', unsaved), 'error'); return; }
   const ok = await confirmDialog(t('Reset setting'),
@@ -27,6 +28,8 @@ async function resetSettings() {
   try {
     await ResetSettings();
     await refreshState(); // so that later saves write the new settings
+    const unsaved = hooks.allPanes().filter(p => p.editor?.dirty).length;
+    if (unsaved) { toast(t('Simpan dulu {0} file yang belum disimpan.', unsaved), 'error'); return; }
     await RestartApp();
   } catch (e) {
     toast(errMsg(e), 'error');

@@ -2,7 +2,7 @@
 import { DeleteProfile, FindDesktops, ListMACs, MoveProfile, PickKeyFile, SaveProfile } from '../wailsjs/go/main/App';
 import { main } from '../wailsjs/go/models';
 import { icons } from './icons';
-import { refreshState, store, type ProfileView } from './state';
+import { hooks, refreshState, store, type ProfileView } from './state';
 import { confirmDialog, errMsg, h, openModal, toast } from './ui';
 import { t } from './i18n';
 import { keyLabel, keyOf, matchKey } from './keys';
@@ -16,7 +16,8 @@ export class Picker {
   private list: HTMLElement;
   private hint = h('div', { class: 'picker-hint' });
   private sel = 0;
-  private shown: ProfileView[] = [];
+  private shown: (ProfileView | null)[] = [];
+  private recent = h('div', { class: 'picker-recent' });
   private unsub: () => void;
 
   constructor(private onConnect: (p: ProfileView) => void) {
@@ -29,7 +30,12 @@ export class Picker {
         h('div', { class: 'picker-head' }, h('div', { class: 'picker-title' }, t('Pilih server')), newBtn),
         this.search,
         this.list,
-        this.hint));
+        this.hint,
+        h('section', { class: 'picker-documents', 'aria-label': t('Dokumen') },
+          h('button', { class: 'btn small', onclick: () => hooks.newDocument() }, t('Dokumen baru')),
+          h('button', { class: 'btn small', onclick: () => hooks.openDocuments() }, t('Buka file…')),
+          h('button', { class: 'btn small', onclick: () => hooks.openFolder() }, t('Buka folder…')),
+          this.recent)));
     this.search.addEventListener('input', () => { this.sel = 0; this.render(); });
     this.el.addEventListener('keydown', e => this.onKey(e));
     const f = () => this.render();
@@ -46,29 +52,43 @@ export class Picker {
   }
 
   private onKey(e: KeyboardEvent) {
-    if (e.key === 'ArrowDown') { this.sel = Math.min(this.sel + 1, this.shown.length - 1); this.render(); e.preventDefault(); }
-    else if (e.key === 'ArrowUp') { this.sel = Math.max(this.sel - 1, 0); this.render(); e.preventDefault(); }
-    else if (e.key === 'Enter' && this.shown[this.sel]) { e.preventDefault(); this.onConnect(this.shown[this.sel]); }
+    const selected = this.shown[this.sel];
+    if (e.target === this.search && e.key === 'ArrowDown') { this.sel = Math.max(0, Math.min(this.sel + 1, this.shown.length - 1)); this.render(); e.preventDefault(); }
+    else if (e.target === this.search && e.key === 'ArrowUp') { this.sel = Math.max(this.sel - 1, 0); this.render(); e.preventDefault(); }
+    else if (e.target === this.search && e.key === 'Enter' && selected !== undefined) {
+      e.preventDefault();
+      if (selected) this.onConnect(selected);
+      else void hooks.openExplorer();
+    }
     else if (matchKey(e, keyOf('server_new'))) { e.preventDefault(); this.edit(null); }
-    else if (matchKey(e, keyOf('server_edit')) && this.shown[this.sel]) { e.preventDefault(); this.edit(this.shown[this.sel]); }
-    else if (matchKey(e, keyOf('server_delete')) && this.shown[this.sel] && (this.search.value === '' || e.ctrlKey || e.altKey)) { e.preventDefault(); this.remove(this.shown[this.sel]); }
+    else if (matchKey(e, keyOf('server_edit')) && selected) { e.preventDefault(); this.edit(selected); }
+    else if (matchKey(e, keyOf('server_delete')) && selected && (this.search.value === '' || e.ctrlKey || e.altKey)) { e.preventDefault(); this.remove(selected); }
   }
 
   render() {
     const q = this.search.value.trim().toLowerCase();
     this.shown = store.profiles.filter(p => !q ||
       `${p.name} ${p.user}@${p.host}`.toLowerCase().includes(q));
+    if (!q || (t('Komputer ini') + ' ' + t('File dan folder di komputer ini')).toLowerCase().includes(q)) this.shown.unshift(null);
+    const recent = (store.settings.recentFiles ?? []).slice(0, 5);
+    this.recent.replaceChildren(...(recent.length ? [
+      h('span', {}, t('File terbaru')),
+      ...recent.map(path => h('button', { class: 'btn small ghost', title: path, onclick: () => hooks.openEditor(hooks.localPane(), path) }, path.split('/').pop() || path)),
+    ] : []));
     if (this.sel >= this.shown.length) this.sel = Math.max(0, this.shown.length - 1);
     this.list.innerHTML = '';
-    if (store.profiles.length === 0) {
-      this.list.append(h('div', { class: 'picker-empty' }, t('Belum ada server. Klik "Server baru" untuk menambahkan.')));
-      return;
-    }
     if (this.shown.length === 0) {
       this.list.append(h('div', { class: 'picker-empty' }, t('Tidak ada yang cocok.')));
       return;
     }
     this.shown.forEach((p, i) => {
+      if (!p) {
+        this.list.append(h('button', { class: 'picker-row picker-local' + (i === this.sel ? ' sel' : ''), onclick: () => hooks.openExplorer() },
+          h('span', { class: 'picker-icon', html: icons.monitor }),
+          h('span', { class: 'picker-text' }, h('span', { class: 'picker-name' }, t('Komputer ini')),
+            h('span', { class: 'picker-sub' }, t('File dan folder di komputer ini')))));
+        return;
+      }
       const act = (icon: string, title: string, fn: () => void) =>
         h('button', { class: 'icon-btn', title, html: icon, onclick: (e: MouseEvent) => { e.stopPropagation(); fn(); } });
       const row = h('div', { class: 'picker-row' + (i === this.sel ? ' sel' : '') },
@@ -102,7 +122,7 @@ export class Picker {
     const saved = await editProfile(p);
     if (saved) {
       await refreshState();
-      this.sel = Math.max(0, store.profiles.findIndex(x => x.id === saved.id));
+      this.sel = Math.max(0, this.shown.findIndex(x => x?.id === saved.id));
       this.render();
     }
     this.search.focus();
