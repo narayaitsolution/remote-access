@@ -118,6 +118,8 @@ Open the **AI Sidebar** with `Ctrl+Shift+A`. By default it is a normal chat. Whe
 | `Ctrl+Tab`, `Ctrl+1…9` | Switch tabs |
 | `Ctrl+Shift+C` / `Ctrl+Shift+V` | Copy / paste |
 | `Ctrl+Wheel`, `F11` | Zoom / full screen |
+| `Ctrl+Alt+B` | Compile the open LaTeX document |
+| `Ctrl+Alt+J` | Jump from the LaTeX text to its place in the PDF |
 | Editor menu and Keymap | New/open/save/save all, line operations, bookmarks, find in files, encoding and line endings; view or change editor shortcuts in Keymap. |
 
 Shortcuts can be viewed and changed in the app: gear icon → **Keymap**. They are saved in `config.toml` under `[settings.keys]`. Navigation keys (arrows, Enter, Esc), `Ctrl+Wheel` and the editor's built-in keys are fixed.
