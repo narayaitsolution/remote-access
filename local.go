@@ -211,11 +211,3 @@ func (a *App) StartupFiles() []string {
 	}
 	return files
 }
-
-type LocalPlace struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-	Path string `json:"path"`
-}
-
-func (a *App) LocalPlaces() []LocalPlace { return localPlaces() }

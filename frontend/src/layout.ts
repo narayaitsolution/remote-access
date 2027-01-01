@@ -103,13 +103,14 @@ export class Layout {
       this.backup.reportUnsaved();
       this.backup.schedule();
       if (p === this.cur?.active) {
-        this.sidebar.bind(p.sidebarLocal ? this.local : target(p), this.documentFolder(p));
+        this.bindSidebar(p);
         hooks.paneFocused(target(p));
       }
     };
     hooks.openEditor = (src, path, asText) => this.openEditor(src, path, undefined, asText);
     hooks.newDocument = (text, name, language) => this.newDocument(text, name, language);
     hooks.openExplorer = dir => this.openExplorer(dir);
+    hooks.localFolderShown = path => this.showLocalFolder(path);
     hooks.openDocuments = async () => {
       try {
         const paths = await PickOpenFiles() ?? [];
@@ -242,7 +243,7 @@ export class Layout {
     return pane;
   }
 
-  async openExplorer(dir = '/'): Promise<Pane> {
+  async openExplorer(dir = ''): Promise<Pane> {
     const existing = hooks.allPanes().find(p => p.explorer?.path === dir);
     if (existing) {
       this.focusPane(existing);
@@ -392,6 +393,19 @@ export class Layout {
     tab.panes().forEach(p => p.refit());
   }
 
+  private bindSidebar(p: Pane) {
+    const source = p.editorSrc ?? (p.sidebarLocal ? this.local : p);
+    if (p.explorer) this.sidebar.bind(source, p.explorer.folder, true);
+    else this.sidebar.bind(source, this.documentFolder(p));
+  }
+
+  private showLocalFolder(path: string) {
+    const explorer = this.cur?.active.explorer;
+    if (!explorer) return;
+    if (explorer.path === path) explorer.refresh();
+    else void explorer.navigate(path);
+  }
+
   private documentFolder(p: Pane): string | undefined {
     if (p.editorSrc !== this.local || !p.editor || p.editor.peekEditor?.().untitled) return undefined;
     return p.editor.path.slice(0, p.editor.path.lastIndexOf('/')) || '/';
@@ -404,7 +418,7 @@ export class Layout {
     if (tab !== this.cur) { this.selectTab(tab); return; }
     tab.panes().forEach(x => x.el.classList.toggle('active', x === p));
     this.renderTabs();
-    this.sidebar.bind(p.editorSrc ?? (p.sidebarLocal ? this.local : p), this.documentFolder(p));
+    this.bindSidebar(p);
     hooks.paneFocused(p.editorSrc ?? p);
     p.focus();
   }

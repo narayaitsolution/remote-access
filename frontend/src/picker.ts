@@ -84,7 +84,7 @@ export class Picker {
     this.shown.forEach((p, i) => {
       if (!p) {
         this.list.append(h('button', { class: 'picker-row picker-local' + (i === this.sel ? ' sel' : ''), onclick: () => hooks.openExplorer() },
-          h('span', { class: 'picker-icon', html: icons.monitor }),
+          h('span', { class: 'picker-icon', html: icons.folder }),
           h('span', { class: 'picker-text' }, h('span', { class: 'picker-name' }, t('Komputer ini')),
             h('span', { class: 'picker-sub' }, t('File dan folder di komputer ini')))));
         return;
@@ -92,7 +92,7 @@ export class Picker {
       const act = (icon: string, title: string, fn: () => void) =>
         h('button', { class: 'icon-btn', title, html: icon, onclick: (e: MouseEvent) => { e.stopPropagation(); fn(); } });
       const row = h('div', { class: 'picker-row' + (i === this.sel ? ' sel' : '') },
-        h('span', { class: 'picker-icon', html: p.type === 'desktop' ? icons.monitor : icons.server }),
+        h('span', { class: 'picker-icon', html: p.type === 'desktop' ? icons.monitor : icons.terminal }),
         h('div', { class: 'picker-text' },
           h('div', { class: 'picker-name' }, p.name),
           h('div', { class: 'picker-sub' }, p.type === 'desktop' ? `Remote Desktop · ${p.host}${p.port !== DESK_PORT ? ':' + p.port : ''}` + (p.hasPassword ? '' : t('  · password ditanya'))

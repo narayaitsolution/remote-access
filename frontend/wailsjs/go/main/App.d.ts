@@ -105,8 +105,6 @@ export function LocalFileKind(arg1:string):Promise<string>;
 
 export function LocalPath(arg1:string):Promise<string>;
 
-export function LocalPlaces():Promise<Array<main.LocalPlace>>;
-
 export function LoginAI(arg1:string):Promise<void>;
 
 export function MarkSetupDone():Promise<void>;

@@ -1,7 +1,7 @@
-// Windows Explorer-like browser for local files (the special "local" session).
+// Details list of a local folder in the main area; the sidebar shows the same folder.
 import './explorer.css';
 import {
-  CreateFile, ListDir, LocalPath, LocalPlaces, Mkdir, PickFolder, Remove, Rename,
+  CreateFile, ListDir, LocalPath, Mkdir, PickFolder, Remove, Rename,
 } from '../wailsjs/go/main/App';
 import { ClipboardSetText } from '../wailsjs/runtime/runtime';
 import { extOf } from './viewers';
@@ -19,7 +19,6 @@ import {
 } from './ui';
 
 interface Entry { name: string; size: number; modTime: number; isDir: boolean; isLink: boolean }
-interface Place { id: string; name: string; path: string }
 type SortKey = 'name' | 'modified' | 'type' | 'size';
 type HistoryOp = 'push' | 'back' | 'forward' | 'none';
 
@@ -42,18 +41,10 @@ function isEntry(value: unknown): value is Entry {
     'isLink' in value && typeof value.isLink === 'boolean';
 }
 
-function isPlace(value: unknown): value is Place {
-  return typeof value === 'object' && value !== null &&
-    'id' in value && typeof value.id === 'string' &&
-    'name' in value && typeof value.name === 'string' &&
-    'path' in value && typeof value.path === 'string';
-}
-
 export class ExplorerView {
   el: HTMLElement;
   path: string;
   private onChange: () => void;
-  private placesEl: HTMLElement;
   private crumbEl: HTMLElement;
   private pathInput: HTMLInputElement;
   private filterInput: HTMLInputElement;
@@ -80,7 +71,6 @@ export class ExplorerView {
   private historyAt = 0;
   private loadSeq = 0;
   private menuSeq = 0;
-  private placesSeq = 0;
   private loadError = '';
   private loading = false;
   private disposed = false;
@@ -90,7 +80,7 @@ export class ExplorerView {
 
   constructor(opts: { pane: Pane; startDir: string; onChange: () => void }) {
     this.onChange = opts.onChange;
-    this.path = opts.startDir || '/';
+    this.path = opts.startDir;
     this.history = [this.path];
 
     const tb = (icon: string, label: string, fn: () => void) =>
@@ -135,7 +125,6 @@ export class ExplorerView {
     const pickBtn = textBtn(icons.folder, explorerText('Buka folder…'), () => this.pickFolder());
     const actions = h('div', { class: 'ex-actions' }, this.filterInput, this.newFileBtn, this.newFolderBtn, pickBtn);
 
-    this.placesEl = h('nav', { class: 'ex-places', 'aria-label': explorerText('Lokasi') });
     this.head = h('div', { class: 'ex-head', role: 'row' });
     this.list = h('div', {
       class: 'ex-list', tabindex: '0', role: 'listbox', 'aria-label': explorerText('File dan folder'), 'aria-multiselectable': 'true',
@@ -162,7 +151,7 @@ export class ExplorerView {
     });
     this.status = h('div', { class: 'ex-status', role: 'status', 'aria-live': 'polite' });
     const main = h('section', { class: 'ex-main' }, nav, actions, this.head, this.list, this.status);
-    this.el = h('div', { class: 'explorer' }, this.placesEl, main);
+    this.el = h('div', { class: 'explorer' }, main);
     // The layout can reserve Alt+Left/Right in window capture.
     this.el.addEventListener('keydown', e => {
       if (isModalOpen()) return;
@@ -192,11 +181,15 @@ export class ExplorerView {
     this.renderCrumbs();
     this.updateButtons();
     this.updateVisible();
-    void this.loadPlaces();
+  }
+
+  /** The folder on show, once it was read. */
+  get folder(): string | undefined {
+    return this.path && !this.loadError ? this.path : undefined;
   }
 
   get title(): string {
-    if (this.path === '/') return explorerText('Komputer ini');
+    if (this.path === '/' || !this.path) return explorerText('Komputer ini');
     return this.path.replace(/\/+$/, '').split('/').pop() || this.path;
   }
 
@@ -212,10 +205,14 @@ export class ExplorerView {
 
   refresh(): void { void this.loadPath(this.path, 'none'); }
 
+  private refreshAll() {
+    this.refresh();
+    hooks.filesChanged();
+  }
+
   dispose(): void {
     this.disposed = true;
     this.loadSeq++;
-    this.placesSeq++;
     clearTimeout(this.typeTimer);
     this.ro.disconnect();
     if (this.menu?.isConnected) closeMenu();
@@ -223,28 +220,6 @@ export class ExplorerView {
   }
 
   private get computer(): boolean { return store.os === 'windows' && this.path === '/'; }
-
-  private async loadPlaces() {
-    const seq = ++this.placesSeq;
-    try {
-      const places: unknown = await LocalPlaces();
-      if (this.disposed || seq !== this.placesSeq || !Array.isArray(places)) return;
-      const labels = new Map([
-        ['home', explorerText('Beranda')], ['desktop', explorerText('Desktop')], ['documents', explorerText('Dokumen')],
-        ['downloads', explorerText('Unduhan')], ['pictures', explorerText('Gambar')],
-      ]);
-      this.placesEl.replaceChildren(h('div', { class: 'ex-places-title' }, explorerText('Komputer ini')),
-        ...places.filter(isPlace).map(p => {
-          const label = labels.get(p.id) ?? p.name;
-          const btn = h('button', {
-            class: 'ex-place' + (this.samePath(p.path, this.path) ? ' on' : ''), type: 'button', title: this.nativePath(p.path),
-          }, h('span', { class: 'ex-place-icon', html: p.id === 'drive' ? icons.monitor : icons.folder }), h('span', {}, label));
-          btn.addEventListener('click', () => { void this.navigate(p.path); });
-          btn.dataset.path = p.path;
-          return btn;
-        }));
-    } catch { /* places are optional; navigation still works */ }
-  }
 
   private samePath(a: string, b: string): boolean {
     const norm = (p: string) => p.replace(/\/+$/, '').toLocaleLowerCase() || '/';
@@ -300,7 +275,6 @@ export class ExplorerView {
     this.updateButtons();
     this.list.scrollTop = changed ? 0 : scrollTop;
     this.updateVisible();
-    this.markPlace();
     if (changed || historyOp !== 'none') this.onChange();
     void loadIcons(entries).then(() => {
       if (seq === this.loadSeq && !this.disposed) this.renderRows();
@@ -327,12 +301,6 @@ export class ExplorerView {
     this.newFolderBtn.disabled = this.computer || !!this.loadError;
   }
 
-  private markPlace() {
-    for (const btn of this.placesEl.querySelectorAll<HTMLButtonElement>('.ex-place')) {
-      btn.classList.toggle('on', btn.dataset.path ? this.samePath(btn.dataset.path, this.path) : false);
-    }
-  }
-
   private nativePath(path: string): string {
     return nativeLocalPath(path);
   }
@@ -340,7 +308,7 @@ export class ExplorerView {
   private renderCrumbs() {
     const parts: { label: string; path: string }[] = [];
     parts.push({ label: store.os === 'windows' ? explorerText('Komputer ini') : '/', path: '/' });
-    if (this.path !== '/') {
+    if (this.path && this.path !== '/') {
       let at = '';
       for (const part of this.path.split('/').filter(Boolean)) {
         at += '/' + part;
@@ -656,7 +624,7 @@ export class ExplorerView {
       await CreateFile('local', full);
       if (this.disposed) return;
       toast(t('File "{0}" dibuat', name), 'success');
-      if (seq === this.loadSeq) this.refresh();
+      if (seq === this.loadSeq) this.refreshAll();
     } catch (e) {
       if (!this.disposed) toast(t('Gagal membuat file') + ': ' + errMsg(e), 'error');
       return;
@@ -674,7 +642,7 @@ export class ExplorerView {
       await Mkdir('local', join(dir, name));
       if (this.disposed) return;
       toast(t('Folder "{0}" dibuat', name), 'success');
-      if (seq === this.loadSeq) this.refresh();
+      if (seq === this.loadSeq) this.refreshAll();
     } catch (e) {
       if (!this.disposed) toast(t('Gagal membuat folder') + ': ' + errMsg(e), 'error');
     }
@@ -695,7 +663,7 @@ export class ExplorerView {
       await Rename('local', oldPath, join(dir, name));
       if (this.disposed) return;
       toast(t('Rename berhasil: {0} → {1}', old, name), 'success');
-      if (seq === this.loadSeq) this.refresh();
+      if (seq === this.loadSeq) this.refreshAll();
     } catch (e) {
       if (!this.disposed) toast(t('Gagal rename') + ': ' + errMsg(e), 'error');
     }
@@ -719,7 +687,7 @@ export class ExplorerView {
     } catch (e) {
       if (!this.disposed) toast(t('Gagal menghapus') + ': ' + errMsg(e), 'error');
     } finally {
-      if (!this.disposed && seq === this.loadSeq) this.refresh();
+      if (!this.disposed && seq === this.loadSeq) this.refreshAll();
     }
   }
 

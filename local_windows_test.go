@@ -89,17 +89,10 @@ func TestLocalWindowsDrives(t *testing.T) {
 		t.Fatalf("drive listing = %+v, %v", root, err)
 	}
 	volume := filepath.VolumeName(t.TempDir())
-	for _, p := range a.LocalPlaces() {
-		if p.ID != "drive" || filepath.VolumeName(nativePath(p.Path)) != volume {
-			continue
+	for _, drivePath := range []string{"/" + volume + "/", "/" + volume} {
+		list, err := a.ListDir("local", drivePath)
+		if err != nil || !isDriveRoot(list.Path) {
+			t.Fatalf("drive path %s: %+v, %v", drivePath, list, err)
 		}
-		for _, drivePath := range []string{p.Path, "/" + volume} {
-			list, err := a.ListDir("local", drivePath)
-			if err != nil || !isDriveRoot(list.Path) {
-				t.Fatalf("drive path %s: %+v, %v", drivePath, list, err)
-			}
-		}
-		return
 	}
-	t.Fatal("LocalPlaces did not return a drive")
 }

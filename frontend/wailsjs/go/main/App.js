@@ -206,10 +206,6 @@ export function LocalPath(arg1) {
   return window['go']['main']['App']['LocalPath'](arg1);
 }
 
-export function LocalPlaces() {
-  return window['go']['main']['App']['LocalPlaces']();
-}
-
 export function LoginAI(arg1) {
   return window['go']['main']['App']['LoginAI'](arg1);
 }

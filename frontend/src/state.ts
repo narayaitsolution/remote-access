@@ -88,6 +88,8 @@ export const hooks = {
   aiAction: (_action: string) => {},
   toggleFullscreen: () => {},
   filesChanged: () => {},
+  /** The sidebar opened or reloaded a folder of this computer. */
+  localFolderShown: (_path: string) => {},
   showSetup: (_focus: string) => {},
   keysChanged: () => {},
 };

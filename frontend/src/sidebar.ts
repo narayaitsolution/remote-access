@@ -120,12 +120,13 @@ export class Sidebar {
   }
 
   /** Called whenever the focused pane or its connection state changes. */
-  bind(p: Pane, documentFolder?: string) {
+  bind(p: Pane, documentFolder?: string, alwaysFollow = false) {
     const changed = this.pane !== p;
     this.pane = p;
-    const folderChanged = documentFolder !== undefined && documentFolder !== this.documentFolder;
+    const shownFolder = alwaysFollow ? this.path : this.documentFolder;
+    const folderChanged = documentFolder !== undefined && documentFolder !== shownFolder;
     if (documentFolder !== undefined) this.documentFolder = documentFolder;
-    if (folderChanged) p.sb.path = documentFolder;
+    if (documentFolder !== undefined && (folderChanged || alwaysFollow)) p.sb.path = documentFolder;
     this.followBtn.classList.toggle('on', p.sb.follow);
     this.followBtn.classList.toggle('hidden', !!p.desk || p.local);
     if (p.connected) {
@@ -197,6 +198,7 @@ export class Sidebar {
       await loadIcons(this.entries.concat([{ name: '..', isDir: true } as Entry]));
       if (seq !== this.loadSeq || p !== this.pane) return false;
       this.render();
+      if (p.local && byUser) hooks.localFolderShown(this.path);
       return true;
     } catch (e) {
       if (seq !== this.loadSeq || p !== this.pane) return false;
@@ -213,7 +215,9 @@ export class Sidebar {
   /** Reloads the listing; `notify` shows a toast (user-triggered refresh). */
   async refresh(notify = false) {
     if (!this.pane?.connected) return;
-    if (await this.navigate(this.path, false) && notify) toast(t('Daftar file diperbarui'), 'success');
+    if (!await this.navigate(this.path, false)) return;
+    if (this.pane.local) hooks.localFolderShown(this.path);
+    if (notify) toast(t('Daftar file diperbarui'), 'success');
   }
   private async goUp() {
     if (!this.path || this.path === '/') return;
