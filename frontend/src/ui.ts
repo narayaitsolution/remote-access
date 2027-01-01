@@ -91,7 +91,7 @@ export async function promptText(title: string, label: string, value = '', selec
 }
 
 export async function confirmDialog(title: string, message: string, okLabel = 'OK', danger = false): Promise<boolean> {
-  const body = h('div', { class: 'modal-text' });
+  const body = h('div', { class: 'modal-text plain' });
   body.textContent = message;
   const r = await openModal(title, body, [
     { label: t('Batal'), value: 'cancel' },

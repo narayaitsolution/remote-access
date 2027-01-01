@@ -233,9 +233,6 @@ export function quickPrompt(o: QuickPrompt): string {
   const replacement = `Return ONLY the resulting text in one fenced code block. Choose a fence longer than every backtick run in the result. After the block, add at most three short lines of explanation if needed. Do not omit or trim any other content. Do not edit any document.`;
   if (isLatex(o.language)) {
     switch (o.action) {
-      case 'latexGrammar': case 'proofread': return `Fix grammar and spelling only, making the smallest possible changes. ${replacement}\n${body}`;
-      case 'latexFlow': case 'improve': return `Improve readability and flow. ${replacement}\n${body}`;
-      case 'latexShorten': case 'shorten': return `Remove wordiness while retaining all content. ${replacement}\n${body}`;
       case 'latexReview': case 'review': return `Review the argument, structure, unsupported claims, terms, consistency of tense and notation, and figures and references never mentioned. Give numbered findings with line numbers. ${chat}\n${body}`;
       case 'latexFix': return 'Correct build errors in the supplied range. Use the build diagnostics below or call latex_project if details are missing. Preserve all unrelated text in the range. ' + replacement + '\n' + body;
       case 'latexSearch': return `Call search_papers for this claim. List candidate titles, authors, year, venue, DOI link and why each fits or does not fit. ${chat}\n${body}`;

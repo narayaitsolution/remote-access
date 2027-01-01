@@ -1,0 +1,16 @@
+.suggest-old { background: #f59e0b2e; }
+.suggest-old-current { background: #ef444440; text-decoration: line-through; text-decoration-color: #ef4444aa; }
+.suggest-zone { z-index: 10; }
+.suggest-box {
+  margin: 4px 16px 6px 0; padding: 8px 10px; white-space: normal;
+  background: var(--bg-2); border: 1px solid var(--accent); border-radius: 6px;
+  color: var(--text); font-size: 13px; line-height: 1.45; cursor: default;
+}
+.suggest-new {
+  max-height: 260px; overflow: auto; padding: 6px 8px; border-left: 3px solid var(--ok);
+  background: #22c55e1f; font-family: Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text;
+}
+.suggest-reason { padding-top: 6px; color: var(--text-2); }
+.suggest-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-top: 8px; }
+.suggest-row .suggest-count { margin-right: auto; color: var(--text-2); }
+.ai-suggest-status { display: flex; align-items: center; gap: 8px; padding: 3px 6px; color: var(--text-2); font-size: 12px; }

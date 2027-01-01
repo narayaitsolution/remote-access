@@ -8,6 +8,7 @@ import { h } from './ui';
 import { t } from './i18n';
 import { PdfPreview } from './latexpreview';
 import { LatexView, isLatexFile } from './latexview';
+import type { PdfText } from './aipdf';
 
 /** Common shape of everything that can be shown in an editor-like tab. */
 export interface FileView {
@@ -26,6 +27,8 @@ export interface FileView {
   /** The code editor behind this view, for the AI agent (none for PDF/images). */
   codeEditor?(): EditorView;
   peekEditor?(): EditorView;
+  /** The text of a PDF, for the AI. */
+  pdfText?(): PdfText;
 }
 
 const IMAGE_TYPES: Record<string, string> = {
@@ -118,8 +121,13 @@ class ImageView extends ReadOnlyView {
   dispose() { if (this.url) URL.revokeObjectURL(this.url); super.dispose(); }
 }
 
-class PdfView extends ReadOnlyView {
+class PdfView extends ReadOnlyView implements PdfText {
   private preview = new PdfPreview();
+
+  get pageCount() { return this.preview.pageCount; }
+  get currentPage() { return this.preview.currentPage(); }
+  pageText(page: number) { return this.preview.pageText(page); }
+  pdfText() { return this; }
 
   async load() {
     this.bar.append(this.preview.controls);

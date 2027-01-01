@@ -9,16 +9,17 @@ import {
 import { dangerReason } from './agent';
 import type { EditorView } from './editor';
 import type { QuickAction } from './docai';
-import { activeDocument, captureDocument, docPrefix, DOC_TOOLS, docT, DocumentChrome, documentEmptyState, documentPanes, documentTool, findDocument, latexView, promptTranslation, quickMessage, summarizeDocumentTool, type DocRef, type OpenDocument } from './aidocuments';
-import { attachQuickResult, renderTextResult, updateInsertLabels, type TextResult } from './airesults';
+import { activePdf, findPdf, pdfPrefix, pdfQuickPrompt, readPdf, type OpenPdf, type PdfText } from './aipdf';
+import { actionLabels, activeDocument, captureDocument, docPrefix, DOC_TOOLS, docT, DocumentChrome, documentEmptyState, documentPanes, documentTool, findDocument, openDocumentAt, shownDocumentReady, latexView, promptTranslation, quickLabel, quickMessage, summarizeDocumentTool, type DocRef, type OpenDocument } from './aidocuments';
+import { applyLatexResults, attachQuickResult, renderTextResult, updateInsertLabels, type TextResult } from './airesults';
 import { invalidateCompanionProviders } from './companion';
 import { EventsOn } from '../wailsjs/runtime/runtime';
 import type { Pane } from './pane';
 import { hooks, saveSettingsSoon, store } from './state';
 import { closeContextMenuWithin, confirmDialog, errMsg, fmtSize, h, openModal, promptText, toast } from './ui';
 import { main } from '../wailsjs/go/models';
-import { isLatex, latexContext } from './latexai';
-import { guardLatexEdit, LatexChat, LATEX_TOOLS, type LatexChatState, type Paper } from './latexchat';
+import { isLatex, latexContext, LATEX_IN_PLACE } from './latexai';
+import { guardLatexEdit, LatexChat, latexToolRefusal, LATEX_TOOLS, type LatexChatState, type Paper } from './latexchat';
 
 interface ProviderInfo { id: string; name: string; installed: boolean; models: string[]; defaultModel: string; kind: string }
 type ToolStatus = 'approval' | 'running' | 'done' | 'denied' | 'error' | 'cancelled';
@@ -49,9 +50,13 @@ export interface Chat extends LatexChatState {
   stream?: Extract<Item, { kind: 'text' }> | null;
   /** Document selected when the current message was sent. */
   document?: DocRef;
-  excluded?: EditorView;
+  /** PDF shown when the current message was sent. */
+  pdf?: OpenPdf;
+  excluded?: unknown;
   pendingAction?: QuickAction;
   message?: string;
+  /** Id of the AI conversation that was given the LaTeX rules. */
+  latexRulesId?: string;
   stopVersion: number;
   badgePane?: Pane;
   off: (() => void)[];
@@ -63,7 +68,7 @@ const READ_TOOLS = new Set(['read_screen', 'wait_for_screen', 'list_dir', 'read_
 const LOCAL_ONLY = 'This chat is about a local document; there is no server. Only the document tools are available.';
 const TOOL_LABEL: Record<string, string> = {
   latex_project: 'Proyek LaTeX', latex_build: 'Kompilasi LaTeX', search_papers: 'Cari referensi',
-  get_document: 'Membaca dokumen', list_documents: 'Melihat daftar dokumen', edit_document: 'Mengedit dokumen', write_document: 'Menulis dokumen',
+  get_document: 'Membaca dokumen', list_documents: 'Melihat daftar dokumen', edit_document: 'Mengedit dokumen', propose_edits: 'Mengusulkan perubahan', write_document: 'Menulis dokumen',
   read_screen: 'Membaca layar', run_command: 'Menjalankan perintah di terminal', send_keys: 'Mengetik ke layar',
   run_background: 'Menjalankan perintah (latar belakang)',
   wait_for_screen: 'Memantau layar', list_dir: 'Melihat folder', read_file: 'Membaca file', write_file: 'Menulis file',
@@ -89,13 +94,15 @@ export class AIPanel {
   private approvals = new Map<string, (ok: boolean | 'all') => void>();
   private documents: DocumentChrome;
   private resultEditor: EditorView | null = null;
+  private shownPdf: PdfText | null = null;
   private localChat: Chat | null = null;
   private latex = new LatexChat({
     currentChat: () => this.chat(),
     activeDocument: () => this.activeDocument(),
     alive: chat => this.byId.has(chat.id),
     refresh: chat => this.refresh(chat),
-    send: (chat, doc, action, language) => this.sendQuick(chat, doc, action, language),
+    provider: () => this.provider(),
+    send: (chat, doc, action, language, prompt) => this.sendQuick(chat, doc, action, language, prompt),
   });
 
   constructor() {
@@ -291,12 +298,19 @@ export class AIPanel {
     return activeDocument(this.chat()?.pane ?? this.pane);
   }
 
+  private activePdf(): OpenPdf | null {
+    return activePdf(this.chat()?.pane ?? this.pane);
+  }
+
   private updateDocumentChrome() {
     const doc = store.settings.aiVisible ? this.activeDocument() : null;
-    this.documents.update(doc, !!this.pane?.local);
+    const open = store.settings.aiVisible ? this.activePdf() : null;
+    this.documents.update(doc, !!this.pane?.local, open);
     const editor = doc?.editor ?? null;
-    if (editor !== this.resultEditor) {
+    const pdf = open?.pdf ?? null;
+    if (editor !== this.resultEditor || pdf !== this.shownPdf) {
       this.resultEditor = editor;
+      this.shownPdf = pdf;
       this.render();
     }
     if (editor) updateInsertLabels(this.list, editor);
@@ -305,6 +319,12 @@ export class AIPanel {
   async quickAction(action: QuickAction) {
     if (this.busy()) {
       toast(t('AI masih bekerja; tunggu atau tekan Stop'));
+      return;
+    }
+    await shownDocumentReady();
+    const pdf = this.activePdf();
+    if (pdf) {
+      await this.pdfAction(pdf, action);
       return;
     }
     const doc = this.activeDocument();
@@ -335,14 +355,35 @@ export class AIPanel {
     await this.sendQuick(chat, snapshot, action, targetLanguage);
   }
 
-  private async sendQuick(chat: Chat, doc: DocRef, action: QuickAction, language: string) {
+  private async pdfAction(open: OpenPdf, action: QuickAction) {
+    const language = action === 'translate' ? await promptTranslation() : '';
+    if (language === null) return;
+    const prompt = pdfQuickPrompt(open, action, language);
+    if (!prompt) return;
+    if (this.activePdf()?.pdf !== open.pdf) {
+      toast(docT('Dokumen aktif berubah; coba lagi'), 'error');
+      return;
+    }
+    this.toggle(true);
+    const chat = this.chat(true);
+    if (!chat || chat.busy) return;
+    this.documents.takeExclusion();
+    chat.document = undefined;
+    chat.pendingAction = undefined;
+    chat.excluded = undefined;
+    chat.pdf = open;
+    this.updateDocumentChrome();
+    await this.sendMessage(chat, prompt, `${actionLabels()[action]}: ${open.pdf.fileName}`);
+  }
+
+  private async sendQuick(chat: Chat, doc: DocRef, action: QuickAction, language: string, prompt?: string) {
     chat.document = doc;
+    chat.pdf = undefined;
     chat.pendingAction = action;
     chat.excluded = undefined;
     this.documents.takeExclusion();
     this.updateDocumentChrome();
-    const message = quickMessage(doc, action, language);
-    await this.sendMessage(chat, message.text, message.shown);
+    await this.sendMessage(chat, prompt ?? quickMessage(doc, action, language), quickLabel(doc, action));
   }
 
   private chat(create = false): Chat | null {
@@ -380,6 +421,8 @@ export class AIPanel {
     c.busy = busy;
     c.pane.el.classList.toggle('ai-active', busy);
     if (!busy) {
+      if (completed && c.paperSent) c.paperGiven = c.paperSent;
+      c.paperSent = undefined;
       if (completed && c.pendingAction && c.document) {
         attachQuickResult(c.items, c.document, c.pendingAction);
       }
@@ -387,11 +430,23 @@ export class AIPanel {
       c.pendingAction = undefined;
       c.stream = null;
       if (this.latex.nextSection(c, action, completed)) return;
+      if (completed && action && c.document && isLatex(c.document.editor.language)) void this.applyLatex(c, c.document);
     }
     if (!busy) this.paneStatus(c, '');
     else this.paneStatus(c, t('AI sedang bekerja…'));
     hooks.paneChanged(c.pane);
     if (c === this.chat()) this.render();
+  }
+
+  private async applyLatex(c: Chat, doc: DocRef) {
+    await doc.editor.whenReady();
+    if (c.busy || !this.byId.has(c.id) || !documentPanes(c.pane).includes(doc.pane)) return;
+    try {
+      if (applyLatexResults(c.items, doc)) toast(docT('Diterapkan di editor; belum disimpan'), 'success');
+    } catch (error) {
+      toast(errMsg(error), 'error');
+    }
+    this.refresh(c);
   }
 
   newChat() {
@@ -430,18 +485,22 @@ export class AIPanel {
   }
 
   private async send() {
+    if (!this.input.value.trim()) return;
+    await shownDocumentReady();
     const text = this.input.value.trim();
     if (!text) return;
     const p = this.pane;
     if (!p) return;
     const c = this.chat(true);
     if (!c) return;
-    if (c.busy && (c.document || c.pendingAction || this.activeDocument() || c.provider !== 'claude' || this.provider() !== 'claude')) { toast(t('AI masih bekerja; tunggu atau tekan Stop')); return; }
+    if (c.busy && (c.document || c.pdf || c.pendingAction || this.activeDocument() || this.activePdf() || c.provider !== 'claude' || this.provider() !== 'claude')) { toast(t('AI masih bekerja; tunggu atau tekan Stop')); return; }
     this.input.value = '';
     const shown = this.activeDocument();
+    const shownPdf = this.activePdf();
     const excluded = this.documents.takeExclusion();
     const active = excluded ? null : shown;
-    c.excluded = excluded ? shown?.editor : undefined;
+    c.excluded = excluded ? shown?.editor ?? shownPdf?.pdf : undefined;
+    c.pdf = excluded ? undefined : shownPdf ?? undefined;
     this.updateDocumentChrome();
     c.pendingAction = undefined;
     if (active) {
@@ -449,15 +508,17 @@ export class AIPanel {
       c.document = doc;
       const selectionNote = doc.selection && doc.selection.text.length > 30000
         ? '[Selection omitted because it exceeds 30000 characters; use get_document.]\n' : '';
-      await this.sendMessage(c, docPrefix(doc) + selectionNote + text, text);
+      const inPlace = isLatex(doc.editor.language) ? LATEX_IN_PLACE : '';
+      await this.sendMessage(c, docPrefix(doc) + inPlace + selectionNote + text, text);
     } else {
       c.document = undefined;
-      await this.sendMessage(c, text, text);
+      await this.sendMessage(c, c.pdf ? pdfPrefix(c.pdf) + text : text, text);
     }
   }
 
   private async sendMessage(c: Chat, text: string, shown: string) {
     c.message = shown;
+    c.document?.editor.suggestions?.setScope(c.document.offsets);
     const p = c.pane;
     if (c.provider !== this.provider()) {
       const oldId = c.id;
@@ -498,10 +559,13 @@ export class AIPanel {
     if (store.settings.aiAgentMode && prof && prof.type !== 'desktop') live = '[AGENT MODE]\n' + live;
     try {
       if (!this.byId.has(c.id) || stopVersion !== c.stopVersion || !c.busy) return;
-      const latex = c.document && isLatex(c.document.editor.language)
-        ? '\n' + latexContext(c.document.original, latexView(c.document)?.mainFile || c.document.editor.path, c.document.section ? undefined : c.document.selection?.text)
-        : '';
-      await AISend(c.id, c.provider, store.settings.aiModels[c.provider] || this.modelSel.value || '', live + text, context + latex);
+      let rules = '';
+      if (c.document && isLatex(c.document.editor.language) && c.latexRulesId !== c.id) {
+        const { document: doc } = c;
+        rules = latexContext(doc.original, latexView(doc)?.mainFile || doc.editor.path, doc.section ? undefined : doc.selection?.text) + '\n';
+        c.latexRulesId = c.id;
+      }
+      await AISend(c.id, c.provider, store.settings.aiModels[c.provider] || this.modelSel.value || '', live + rules + text, context);
     } catch (e) {
       this.note(c, t('Gagal mengirim: ') + String(e), true);
       this.setBusy(c, false);
@@ -695,8 +759,9 @@ export class AIPanel {
       return;
     }
     const newDocument = ev.name === 'write_document' && args.mode === 'new';
-    if (c.document && isLatex(c.document.editor.language) && (newDocument || ['edit_file', 'write_file'].includes(ev.name))) {
-      reply('Propose LaTeX edits in chat so the user can review and apply them.', true);
+    const refusal = latexToolRefusal(c, ev.name, args);
+    if (refusal) {
+      reply(refusal, true);
       return;
     }
     if (c.pane.local && !DOC_TOOLS.has(ev.name)) {
@@ -707,7 +772,7 @@ export class AIPanel {
     }
     const item: Extract<Item, { kind: 'tool' }> = { kind: 'tool', reqId: ev.reqId, name: ev.name, args, status: 'running', output: '', open: false };
     c.items.push(item);
-    if (c.pendingAction && ev.name !== 'get_document' && ev.name !== 'list_documents') {
+    if (c.pendingAction && !['get_document', 'list_documents', 'propose_edits'].includes(ev.name)) {
       item.status = 'denied';
       item.output = 'This writing action returns its result in chat. Use only document read tools.';
       this.refresh(c);
@@ -723,8 +788,16 @@ export class AIPanel {
       return;
     }
     let doc: OpenDocument | undefined;
+    let pdf: PdfText | undefined;
     if (DOC_TOOLS.has(ev.name) && ev.name !== 'list_documents' && !newDocument) {
-      try { doc = findDocument(c, args); }
+      try {
+        pdf = findPdf(c, args.document);
+        if (pdf && ev.name !== 'get_document') throw new Error('A PDF is read-only. Put the text in the chat or in a new document (write_document, mode new).');
+        if (!pdf) {
+          await shownDocumentReady();
+          doc = findDocument(c, args);
+        }
+      }
       catch (e) {
         item.status = 'error'; item.output = errMsg(e);
         this.refresh(c);
@@ -745,7 +818,8 @@ export class AIPanel {
     const isRead = READ_TOOLS.has(ev.name);
     const agent = store.settings.aiAgentMode;
     const danger = guarded?.approval || (agent ? dangerReason(ev.name, args) : '');
-    if (danger || (!agent && (isRead ? !c.autoRead : !c.autoWrite))) {
+    const needsApproval = !agent && ev.name !== 'propose_edits' && (isRead ? !c.autoRead : !c.autoWrite);
+    if (danger || needsApproval) {
       item.status = 'approval';
       this.refresh(c);
       if (!store.settings.aiVisible) this.toggle(true);
@@ -772,7 +846,10 @@ export class AIPanel {
         throw new Error(t('Dokumen berubah saat menunggu izin; minta perubahan lagi'));
       }
       if (agent && ['read_screen', 'run_command', 'send_keys', 'wait_for_screen'].includes(ev.name)) hooks.revealPane(p);
-      const out = DOC_TOOLS.has(ev.name) ? await documentTool(c, ev.name, args, doc) : await this.execTool(c, p, ev.name, args);
+      let out: string;
+      if (pdf) out = await readPdf(pdf, args);
+      else if (DOC_TOOLS.has(ev.name)) out = await documentTool(c, ev.name, args, doc);
+      else out = await this.execTool(c, p, ev.name, args);
       item.status = 'done';
       item.output = out;
       reply(out || '(no output)');
@@ -822,7 +899,7 @@ export class AIPanel {
   private approvalPane(c: Chat, name = ''): Pane {
     if (c.pane.local || DOC_TOOLS.has(name)) {
       const active = hooks.activePane();
-      if (active?.editorSrc === c.pane && active.editor?.peekEditor?.()) return active;
+      if (active?.editorSrc === c.pane && (active.editor?.peekEditor?.() || active.editor?.pdfText?.())) return active;
       if (c.document && documentPanes(c.pane).includes(c.document.pane)) return c.document.pane;
       return c.pane;
     }
@@ -911,6 +988,8 @@ export class AIPanel {
         return `Working terminal is now ${this.termName(c, t)}.\nTerminals:\n${this.termList(c)}\n\nScreen:\n${await readScreen(t, 0)}`;
       }
       case 'open_file': {
+        const open = openDocumentAt(c.pane, a.path);
+        if (open && isLatex(open.editor.language)) return documentTool(c, 'get_document', {}, open);
         const ed = await this.editorFor(c, String(a.path || ''));
         await ed.aiReload();
         return `Opened ${a.path} in an editor tab${ed.dirty ? ' (it has unsaved changes by the user)' : ''}. Content (line numbers are not part of the file):\n${ed.numbered()}`;
@@ -995,7 +1074,7 @@ export class AIPanel {
 
     const nodes: HTMLElement[] = [];
     if (!c || c.items.length === 0) {
-      const documentHelp = documentEmptyState(this.activeDocument(), !!this.pane?.local);
+      const documentHelp = documentEmptyState(this.activeDocument(), !!this.pane?.local, this.activePdf());
       nodes.push(documentHelp ?? h('div', { class: 'ai-empty', html: t(`
         <b>Asisten AI</b><br>
         Tanyakan apa saja seperti chat biasa. Jika permintaan Anda butuh server, AI akan <b>meminta izin</b> dulu sebelum

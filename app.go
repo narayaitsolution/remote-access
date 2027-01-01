@@ -57,6 +57,7 @@ type App struct {
 	emitHook func(name string, data any) // replaces UI events in tests
 	clipHook rdesk.Clipboard             // replaces the clipboard in tests
 	unsaved  int                         // unsaved editor files
+	closing  closeGuard
 }
 
 func NewApp() *App {
@@ -711,39 +712,6 @@ func (a *App) SetUnsavedCount(n int) {
 	a.cfgMu.Unlock()
 }
 
-func (a *App) beforeClose(ctx context.Context) bool {
-	a.cfgMu.Lock()
-	n := a.unsaved
-	a.cfgMu.Unlock()
-	external := a.countLocalEditsAtExit()
-	if n == 0 && external == 0 {
-		return false
-	}
-	discard, cancel := L("Tutup tanpa menyimpan", "Close without saving"), L("Batal", "Cancel")
-	message := fmt.Sprintf(L("Ada %d file yang belum disimpan. Tutup aplikasi dan buang perubahannya?", "%d file(s) have unsaved changes. Close the app and discard them?"), n)
-	if external > 0 {
-		externalMessage := fmt.Sprintf(L("Ada %d file edit eksternal yang masih terbuka atau belum di-upload. Salinan lokal akan tersedia saat aplikasi dibuka lagi.", "%d external edits are still open or awaiting upload. The local copies will be available when the app opens again."), external)
-		if n == 0 {
-			discard = L("Tutup aplikasi", "Close app")
-			message = externalMessage
-		} else {
-			message += "\n\n" + externalMessage
-		}
-	}
-	res, err := runtime.MessageDialog(ctx, runtime.MessageDialogOptions{
-		Type:          runtime.QuestionDialog,
-		Title:         L("Perubahan belum disimpan", "Unsaved changes"),
-		Message:       message,
-		Buttons:       []string{discard, cancel},
-		DefaultButton: cancel,
-		CancelButton:  cancel,
-	})
-	if err != nil {
-		return false
-	}
-	return res != discard && res != "Yes" && res != "Ok"
-}
-
 // RestartApp starts a new instance of the app and closes this one (used to
 // apply a new UI language). The UI checks for unsaved files first.
 func (a *App) RestartApp() error {
@@ -759,8 +727,7 @@ func (a *App) RestartApp() error {
 	if err := a.restartWithEditorBackupReleased(cmd.Start); err != nil {
 		return err
 	}
-	a.SetUnsavedCount(0)
-	runtime.Quit(a.ctx)
+	a.CloseApp()
 	return nil
 }
 

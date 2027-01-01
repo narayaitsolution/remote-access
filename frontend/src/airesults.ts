@@ -3,9 +3,10 @@ import { docT, documentMenu, type DocRef, type OpenDocument } from './aidocument
 import { diffLines, fenceSpans, parseFences, type QuickAction } from './docai';
 import type { EditorView } from './editor';
 import { t } from './i18n';
+import { isWritingAction } from './latexwriting';
 import { hooks } from './state';
 import { confirmDialog, errMsg, esc, h, toast } from './ui';
-import { checkLatex, isLatex } from './latexai';
+import { checkLatex, isLatex, latexLosses } from './latexai';
 
 interface PendingResult {
   doc: DocRef;
@@ -31,6 +32,7 @@ interface ResultView {
 const DIFF_PREFIX = { same: '  ', add: '+ ', remove: '− ' };
 
 export function attachQuickResult(items: (TextResult | { kind: 'user' | 'note' | 'tool' | 'latexAudit' })[], doc: DocRef, action: QuickAction) {
+  if (isWritingAction(action)) return;
   if (['review', 'summarize', 'explain', 'latexReview', 'latexSearch', 'latexConsistency'].includes(action)) return;
   for (let index = items.length - 1; index >= 0; index--) {
     const item = items[index];
@@ -237,6 +239,24 @@ function applyAllSections(view: ResultView, pending: PendingResult) {
   view.render();
 }
 
+/** Puts finished LaTeX results in the open document; results that lose content wait for the user. */
+export function applyLatexResults(items: { kind: string }[], doc: DocRef): number {
+  const results = items.filter((item): item is TextResult => item.kind === 'text');
+  let applied = 0;
+  for (const item of results) {
+    const { pending } = item;
+    const block = pending && parseFences(item.text)[0];
+    if (!pending || !block || pending.doc.editor !== doc.editor || pending.doc.original !== doc.original) continue;
+    const { before, after } = resultPreview(pending, block.text);
+    if (latexLosses(before, after).length) continue;
+    const text = sectionText(pending, block.text);
+    applyDocumentResult(pending, doc.editor, text);
+    markApplied(item, pending, text);
+    applied++;
+  }
+  return applied;
+}
+
 function quickControls(view: ResultView, item: TextResult, text: string): HTMLElement {
   const pending = item.pending;
   const warnings = pending ? resultWarnings(pending, text) : [];
@@ -357,6 +377,11 @@ export function renderTextResult(item: TextResult, view: ResultView): HTMLElemen
   const box = h('div', { class: 'ai-doc-result' }, message);
   const pending = target && !view.busy && blocks.length === 1 ? item.pending : undefined;
   if (pending) box.append(quickControls(view, item, blocks[0].text));
+  if (item.appliedPreview) {
+    box.append(h('div', { class: 'muted' }, t('Sudah diterapkan di dokumen ini; belum disimpan. Ctrl+Z untuk membatalkan.')));
+    if (item.previewOpen && !view.busy) box.append(renderDiff(item.appliedPreview.before, item.appliedPreview.after));
+    return box;
+  }
   for (const [index, block] of blocks.entries()) {
     if (pending && target && isLatex(target.editor.language)) continue;
     const label = blocks.length > 1 ? docT('Blok {0}', index + 1) : '';
@@ -364,7 +389,7 @@ export function renderTextResult(item: TextResult, view: ResultView): HTMLElemen
   }
   if (target && !(pending && isLatex(target.editor.language))) box.append(wholeMessageMenu(view, target, item.text));
   if (item.previewOpen && !view.busy) {
-    const preview = pending ? resultPreview(pending, blocks[0].text) : item.appliedPreview;
+    const preview = pending && resultPreview(pending, blocks[0].text);
     if (preview) box.append(renderDiff(preview.before, preview.after));
   }
   return box;

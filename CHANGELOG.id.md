@@ -8,7 +8,10 @@ Bagian setiap versi di file ini ditampilkan di jendela Informasi aplikasi dan di
 - **Kompilasi** dengan Tectonic, latexmk, atau pdfLaTeX (`Ctrl+Alt+B`), bisa juga otomatis saat menyimpan. Kesalahan ditampilkan dalam daftar dan bisa diklik untuk menuju barisnya. Jika kompilasi gagal, PDF sebelumnya tetap ditampilkan.
 - **Lompat antara teks dan PDF**: klik dua kali di PDF untuk ke teks sumbernya, atau `Ctrl+Alt+J` untuk sebaliknya.
 - **Pasang Tectonic dari aplikasi** jika komputer ini belum punya LaTeX (sekitar 20 MB). Kompilasi pertama mengunduh paket LaTeX dan bisa memakan beberapa menit. File di server dikompilasi di server dengan LaTeX yang terpasang di sana.
-- **AI riset dan penulisan**: perbaiki tata bahasa, perjelas dan alirkan kalimat, ringkaskan, review ilmiah, perbaiki error LaTeX, tulis abstrak, serta periksa sitasi dan label. Bahasanya mengikuti dokumen.
+- **Perbaiki tulisan dengan AI**: AI membaca seluruh paper, lalu menyorot bagian yang diusulkan berubah beserta penggantinya. Terima atau tolak satu per satu. Blok teks untuk meningkatkan atau memparafrase bagian itu saja. Bahasanya mengikuti dokumen.
+- **AI riset**: review ilmiah, tulis abstrak, serta periksa sitasi dan label. Error LaTeX diperbaiki langsung di file yang terbuka.
+- **AI membaca PDF** yang sedang dibuka: ringkas, jelaskan, review, dan terjemahkan. PDF hasil scan belum bisa dibaca.
+- **Konfirmasi saat menutup aplikasi.**
 - **Pengaman hasil AI**: aplikasi memberi peringatan jika sitasi, label, atau rumus hilang atau berubah. Hasil tidak pernah disimpan otomatis.
 - **Cari referensi** di OpenAlex dan Crossref setelah Anda mengizinkan, lalu tambahkan ke file `.bib`. Hanya kata kunci pencarian yang dikirim.
 

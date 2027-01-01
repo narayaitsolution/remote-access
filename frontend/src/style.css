@@ -179,6 +179,7 @@ input, select, textarea { font: inherit; color: var(--text); }
 }
 .modal-title { font-size: 15px; font-weight: 600; margin-bottom: 12px; }
 .modal-text { color: var(--text-2); line-height: 1.5; }
+.modal-text.plain { white-space: pre-line; }
 .modal-text p { margin: 0 0 8px; }
 .modal-text code { color: var(--text); }
 .modal-text .warn { color: #fca5a5; }

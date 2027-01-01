@@ -6,7 +6,8 @@ import { warningLabel } from './airesults';
 import type { QuickAction } from './docai';
 import type { EditorView } from './editor';
 import { t } from './i18n';
-import { buildErrorSections, checkLatex, citationConsistency, editedText, isLatex, latexBody, latexSections, mergeBib, readPapers, resolveEdits, type LatexSection, type Paper } from './latexai';
+import { buildErrorSections, citationConsistency, editedText, isLatex, latexBody, latexLosses, latexSections, mergeBib, readPapers, resolveEdits, type LatexSection, type Paper } from './latexai';
+import { isWritingAction, writingPrompt, type PaperFile, type Passage, type WritingAction } from './latexwriting';
 import { hooks, store } from './state';
 import { confirmDialog, errMsg, h, openModal, toast } from './ui';
 
@@ -18,8 +19,7 @@ export function guardLatexEdit(doc: OpenDocument | undefined, name: string, args
   if (name !== 'edit_document' && name !== 'write_document') return;
   const before = doc.editor.text();
   const after = proposedText(doc, name, args, before);
-  const warnings = checkLatex(before, after)
-    .filter(warning => warning.kind === 'braces' || (warning.kind !== 'environment' && warning.missing.length))
+  const warnings = latexLosses(before, after)
     .map(warning => warningLabel(warning.kind, warning.missing));
   if (warnings.length && args.allow_removal !== true) {
     throw new Error(t('Perubahan LaTeX ditolak. Gunakan allow_removal: true untuk meminta persetujuan khusus.') + '\n' + warnings.join('\n'));
@@ -39,11 +39,23 @@ function proposedText(doc: OpenDocument, name: string, args: Record<string, unkn
   return args.content.replace(/\r\n|\r|\n/g, eol);
 }
 
+/** Why a tool may not run while a LaTeX document is the subject, or '' if it may. */
+export function latexToolRefusal(chat: Chat, name: string, args: Record<string, unknown>): string {
+  if (!chat.document || !isLatex(chat.document.editor.language)) return '';
+  const opensDocument = name === 'write_document' && args.mode === 'new';
+  const opensTerminal = name === 'open_terminal' && !/terminal/i.test(chat.message ?? '');
+  if (!opensDocument && !opensTerminal && name !== 'edit_file' && name !== 'write_file') return '';
+  return `Work in the open document ${JSON.stringify(chat.document.editor.path)}: use propose_edits for wording, edit_document for LaTeX errors, and compile it with latex_build. Do not use another document, file or terminal.`;
+}
+
 export interface LatexChatState {
   sectionQueue?: DocRef[];
   sectionLanguage?: string;
   searchConsent?: Promise<boolean>;
   sectionTurnCompleted?: boolean;
+  /** The paper in the current message, and the one this AI conversation has read. */
+  paperSent?: string;
+  paperGiven?: string;
 }
 
 interface Panel {
@@ -51,10 +63,12 @@ interface Panel {
   activeDocument(): OpenDocument | null;
   alive(chat: Chat): boolean;
   refresh(chat: Chat): void;
-  send(chat: Chat, doc: DocRef, action: QuickAction, language: string): Promise<void>;
+  provider(): string;
+  send(chat: Chat, doc: DocRef, action: QuickAction, language: string, prompt?: string): Promise<void>;
 }
 
-const LANGUAGE_ACTIONS = new Set<QuickAction>(['latexGrammar', 'latexFlow', 'latexShorten', 'proofread', 'improve', 'shorten', 'translate']);
+const LANGUAGE_ACTIONS = new Set<QuickAction>(['translate']);
+const SURROUNDING_CHARS = 1500;
 const TRUNCATED = '[... dipotong setelah 400000 byte]';
 
 export class LatexChat {
@@ -62,6 +76,10 @@ export class LatexChat {
 
   async quickAction(chat: Chat, doc: DocRef, action: QuickAction, language: string): Promise<boolean> {
     if (!isLatex(doc.editor.language)) return false;
+    if (isWritingAction(action)) {
+      await this.suggest(chat, doc, action);
+      return true;
+    }
     if (action === 'latexTable' && !doc.selection) {
       toast(t('Pilih teks yang akan dijadikan tabel atau rumus'));
       return true;
@@ -81,6 +99,52 @@ export class LatexChat {
       return true;
     }
     return this.startSections(chat, doc, action, language);
+  }
+
+  private async suggest(chat: Chat, doc: DocRef, action: WritingAction) {
+    const wholeFile = action === 'latexImprove';
+    if (!wholeFile && !doc.offsets) {
+      toast(t('Pilih teks yang akan ditingkatkan atau diparafrase'));
+      return;
+    }
+    const target: DocRef = wholeFile ? { ...doc, selection: null, offsets: null } : doc;
+    const paperKey = JSON.stringify([chat.id, this.panel.provider(), doc.editor.path]);
+    const paperKnown = !wholeFile && chat.paperGiven === paperKey;
+    const files = paperKnown ? [] : await this.paperFiles(chat, doc);
+    if (!this.isCurrent(chat, doc)) return;
+    if (doc.editor.text() !== doc.original) {
+      toast(docT('Dokumen aktif berubah; coba lagi'), 'error');
+      return;
+    }
+    if (target.offsets) doc.editor.suggestions?.clearInside(target.offsets);
+    const prompt = writingPrompt(action, files, target.offsets && this.passage(doc.original, target.offsets));
+    chat.paperSent = files.length ? paperKey : undefined;
+    await this.panel.send(chat, target, action, '', prompt);
+  }
+
+  private passage(text: string, { start, end }: NonNullable<DocRef['offsets']>): Passage {
+    return {
+      text: text.slice(start, end),
+      before: text.slice(Math.max(0, start - SURROUNDING_CHARS), start),
+      after: text.slice(end, end + SURROUNDING_CHARS),
+    };
+  }
+
+  /** The edited file first, then the main file and the other sources of the project. */
+  private async paperFiles(chat: Chat, doc: DocRef): Promise<PaperFile[]> {
+    const view = latexView(doc);
+    const project = view?.project;
+    const sources = project ? [project.main, ...project.files].filter(path => /\.(?:tex|ltx)$/i.test(path)) : [];
+    const files: PaperFile[] = [{ path: doc.editor.path, text: doc.original }];
+    for (const path of new Set(sources)) {
+      if (path === doc.editor.path) continue;
+      try {
+        files.push({ path, text: await this.projectText(chat, doc, path) });
+      } catch (error) {
+        toast(errMsg(error), 'error');
+      }
+    }
+    return files;
   }
 
   private startSections(chat: Chat, doc: DocRef, action: QuickAction, language: string): boolean {

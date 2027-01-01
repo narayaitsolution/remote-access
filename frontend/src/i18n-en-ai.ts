@@ -1,5 +1,9 @@
 // English texts owned by the document-writing AI assistant.
 const texts = {
+  'Sudah diterapkan di dokumen ini; belum disimpan. Ctrl+Z untuk membatalkan.': 'Applied in this document; not saved yet. Ctrl+Z to undo.',
+  'PDF belum siap.': 'The PDF is not ready yet.',
+  'Tanya tentang isi PDF ini…  (Enter kirim · Shift+Enter baris baru)': 'Ask about this PDF…  (Enter sends · Shift+Enter inserts a newline)',
+  'AI dapat membaca teks PDF yang sedang dibuka. Tanyakan isinya, atau minta ringkasan, penjelasan, review, atau terjemahan. PDF hasil scan tanpa teks belum bisa dibaca.': 'The AI can read the text of the open PDF. Ask about it, or request a summary, explanation, review or translation. Scanned PDFs without text cannot be read yet.',
   'Membaca dokumen': 'Reading document',
   'Melihat daftar dokumen': 'Listing documents',
   'Mengedit dokumen': 'Editing document',

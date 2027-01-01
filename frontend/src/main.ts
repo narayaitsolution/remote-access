@@ -4,6 +4,7 @@ import { HostKeyAnswer } from '../wailsjs/go/main/App';
 import { EventsOn } from '../wailsjs/runtime/runtime';
 import { checkUpdateAtStartup } from './about';
 import { AIPanel } from './ai';
+import { confirmAppClose } from './closeapp';
 import { isQuickAction } from './docai';
 import { setupHooks, showSetup } from './setup';
 import { Layout } from './layout';
@@ -30,6 +31,7 @@ async function boot() {
   if (store.configError) toast(store.configError, 'error');
   if (!store.settings.setupDone) setTimeout(() => showSetup(true), 400);
   checkUpdateAtStartup();
+  confirmAppClose();
 
   EventsOn('hostkey', async (p: HostKeyPrompt) => {
     const body = h('div', { class: 'modal-text' });

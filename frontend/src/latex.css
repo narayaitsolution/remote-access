@@ -13,6 +13,7 @@
   cursor: ew-resize;
   touch-action: none;
 }
+.latex-divider.horizontal { cursor: ns-resize; }
 .latex-divider:hover, .latex-divider:focus-visible { background: var(--accent); }
 .latex-toolbar, .latex-pdf-controls, .latex-problem-bar, .latex-install-row {
   display: flex;
@@ -40,10 +41,15 @@
 .latex-problems {
   display: flex;
   flex-direction: column;
+  flex: none;
+  min-height: 0;
   max-height: 32%;
   border-top: 1px solid var(--border);
   background: var(--bg-2);
 }
+.latex-problems.minimized { height: auto !important; }
+.latex-problems.minimized .latex-problem-list { display: none; }
+.latex-problem-toggle { margin-left: auto; }
 .latex-problem-list, .latex-picker-list, .latex-log { overflow: auto; }
 .latex-picker-list, .latex-log { max-height: 55vh; }
 .latex-log { white-space: pre-wrap; overflow-wrap: anywhere; }

@@ -357,6 +357,7 @@ export const EN: Record<string, string> = {
   '{0}. Pasang LibreOffice (gratis) sekarang?': '{0}. Install LibreOffice (free) now?',
   '⚠ Tindakan berisiko ({0}). Izinkan?': '⚠ Risky action ({0}). Allow?',
   'Ya': 'Yes',
+  'Tutup aplikasi': 'Close app',
   'Waktu': 'Modified',
   'Klik untuk mengurutkan (naik/turun)': 'Click to sort (ascending/descending)',
   'Tab dan panel': 'Tabs and panes',

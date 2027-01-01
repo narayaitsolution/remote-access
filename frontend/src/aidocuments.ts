@@ -1,16 +1,19 @@
 import './aidocs.css';
 import type { EditorView } from './editor';
 import { documentPrefix, matchDocuments, quickPrompt, randomMarker, type QuickAction } from './docai';
+import { listPdfs, PDF_ACTIONS, pdfChipText, type OpenPdf } from './aipdf';
 import { getLang, t } from './i18n';
 import { isLatex, LATEX_ACTIONS, latexFacts, type LatexProject } from './latexai';
 import type { AIText } from './i18n-en-ai';
 import type { Pane } from './pane';
+import { isWritingAction } from './latexwriting';
 import { hooks } from './state';
+import type { SuggestionCounts } from './suggestions';
 import { closeContextMenuWithin, contextMenu, h, promptText, type MenuItem } from './ui';
 
 export const docT = (key: AIText, ...args: (string | number)[]) => t(key, ...args);
 const MAX_DOCUMENT_CHARS = 400000;
-export const DOC_TOOLS = new Set(['get_document', 'list_documents', 'edit_document', 'write_document']);
+export const DOC_TOOLS = new Set(['get_document', 'list_documents', 'edit_document', 'write_document', 'propose_edits']);
 
 export interface OpenDocument {
   pane: Pane;
@@ -47,7 +50,7 @@ interface DocumentChat {
   pane: Pane;
   document?: DocRef;
   /** Left out by the user for the current message. */
-  excluded?: EditorView;
+  excluded?: unknown;
 }
 
 export function activeDocument(owner: Pane | null): OpenDocument | null {
@@ -56,6 +59,21 @@ export function activeDocument(owner: Pane | null): OpenDocument | null {
   const editor = pane.editor?.peekEditor?.();
   if (!editor || editor.busy) return null;
   return { pane, editor };
+}
+
+/** Waits while the shown document is being read or saved, so that a message does not go out without it. */
+export async function shownDocumentReady(): Promise<void> {
+  await hooks.activePane()?.editor?.peekEditor?.()?.whenReady();
+}
+
+/** The open document that a file tool means, so that it is not opened a second time. */
+export function openDocumentAt(owner: Pane, path: unknown): OpenDocument | undefined {
+  if (typeof path !== 'string') return undefined;
+  const name = path.replace(/^\.\//, '');
+  const matches = matchDocuments(name, openDocuments(owner).map(doc => ({
+    ...doc, path: doc.editor.path, fileName: doc.editor.fileName, untitled: doc.editor.untitled,
+  })));
+  return matches.length === 1 ? matches[0] : undefined;
 }
 
 export function captureDocument(doc: OpenDocument): DocRef {
@@ -87,7 +105,7 @@ export function documentMenu(label: string, items: () => MenuItem[], text = '⋯
   return button;
 }
 
-function actionLabels(): Record<QuickAction, string> {
+export function actionLabels(): Record<QuickAction, string> {
   return {
     ...Object.fromEntries(LATEX_ACTIONS.map(([id, label]) => [id, t(label)])) as Record<typeof LATEX_ACTIONS[number][0], string>,
     review: docT('Review'),
@@ -101,7 +119,8 @@ function actionLabels(): Record<QuickAction, string> {
   };
 }
 
-function documentPlaceholder(doc: OpenDocument | null, local: boolean): string {
+function documentPlaceholder(doc: OpenDocument | null, local: boolean, pdf: OpenPdf | null): string {
+  if (pdf) return docT('Tanya tentang isi PDF ini…  (Enter kirim · Shift+Enter baris baru)');
   if (doc && isLatex(doc.editor.language)) return t('Minta bantuan menulis, meninjau, atau mencari referensi…');
   if (doc) return docT('Minta penulisan atau review dokumen…  (Enter kirim · Shift+Enter baris baru)');
   if (local) return docT('Tanya tentang penulisan atau buka dokumen…  (Enter kirim · Shift+Enter baris baru)');
@@ -112,7 +131,7 @@ export class DocumentChrome {
   readonly context = h('div', { class: 'hidden' });
   readonly actions = h('div', { class: 'ai-doc-actions hidden' });
   private excluded = false;
-  private editor: EditorView | null = null;
+  private source: unknown = null;
   private key = '';
   private timer = 0;
 
@@ -140,35 +159,47 @@ export class DocumentChrome {
     closeContextMenuWithin(this.actions);
   }
 
-  update(doc: OpenDocument | null, local: boolean) {
-    if (doc && this.editor !== doc.editor) {
-      this.editor = doc.editor;
+  update(doc: OpenDocument | null, local: boolean, pdf: OpenPdf | null) {
+    const source = doc?.editor ?? pdf?.pdf;
+    if (source && this.source !== source) {
+      this.source = source;
       this.excluded = false;
     }
     const selection = doc?.editor.selectionInfo();
+    const counts = doc?.editor.suggestions?.counts();
     const key = doc
-      ? JSON.stringify([doc.pane.id, doc.editor.fileName, doc.editor.language, selection?.startLine, selection?.endLine, this.excluded])
-      : String(local);
+      ? JSON.stringify([doc.pane.id, doc.editor.fileName, doc.editor.language, selection?.startLine, selection?.endLine, this.excluded, counts])
+      : JSON.stringify([local, pdf?.pane.id, pdf?.pdf.path, pdf?.pdf.pageCount, this.excluded]);
     if (key === this.key) return;
     this.key = key;
-    this.input.placeholder = documentPlaceholder(doc, local);
-    this.context.classList.toggle('hidden', !doc);
-    this.actions.classList.toggle('hidden', !doc);
+    this.input.placeholder = documentPlaceholder(doc, local, pdf);
+    this.context.classList.toggle('hidden', !source);
+    this.actions.classList.toggle('hidden', !source);
     closeContextMenuWithin(this.actions);
     this.context.replaceChildren();
     this.actions.replaceChildren();
+    if (pdf) {
+      if (!this.excluded) this.context.append(this.chip(pdfChipText(pdf), pdf.pdf.path));
+      this.renderButtons(PDF_ACTIONS, actionLabels());
+      return;
+    }
     if (!doc) return;
-    if (!this.excluded) this.context.append(this.chip(doc, selection ?? null));
-    this.renderActions(isLatex(doc.editor.language));
+    if (!this.excluded) this.context.append(this.documentChip(doc, selection ?? null));
+    if (counts) this.renderSuggestionStatus(doc, counts);
+    this.renderActions(isLatex(doc.editor.language), !!selection);
   }
 
-  private chip(doc: OpenDocument, selection: DocRef['selection']): HTMLElement {
+  private documentChip(doc: OpenDocument, selection: DocRef['selection']): HTMLElement {
     const range = selection
       ? docT('baris {0}–{1} dipilih', selection.startLine, selection.endLine)
       : docT('seluruh dokumen');
+    return this.chip(doc.editor.fileName + ' · ' + range, doc.editor.path);
+  }
+
+  private chip(label: string, path: string): HTMLElement {
     const exclude = docT('Jangan sertakan dokumen untuk pesan ini');
-    return h('span', { class: 'ai-doc-chip', title: doc.editor.path },
-      h('span', { class: 'ai-doc-name' }, doc.editor.fileName + ' · ' + range),
+    return h('span', { class: 'ai-doc-chip', title: path },
+      h('span', { class: 'ai-doc-name' }, label),
       h('button', {
         class: 'icon-btn',
         type: 'button',
@@ -181,16 +212,30 @@ export class DocumentChrome {
       }, '×'));
   }
 
-  private renderActions(latex: boolean) {
-    const labels = latex ? Object.fromEntries(LATEX_ACTIONS.map(([id, label]) => [id, t(label)])) : actionLabels();
-    const primary: QuickAction[] = latex ? LATEX_ACTIONS.slice(0, 6).map(([id]) => id) : ['review', 'proofread', 'improve', 'continue'];
-    const extra: QuickAction[] = latex ? LATEX_ACTIONS.slice(6).map(([id]) => id) : ['shorten', 'summarize', 'translate', 'explain'];
-    for (const action of primary) {
+  private renderButtons(actions: QuickAction[], labels: Record<string, string>) {
+    for (const action of actions) {
       this.actions.append(h('button', {
         class: 'btn small ghost',
         onclick: () => this.quickAction(action),
       }, labels[action]));
     }
+  }
+
+  private renderSuggestionStatus(doc: OpenDocument, counts: SuggestionCounts) {
+    if (!counts.waiting && !counts.accepted && !counts.declined) return;
+    this.context.append(h('div', { class: 'ai-suggest-status' },
+      h('span', {}, t('Usulan: {0} menunggu, {1} diterima, {2} ditolak', counts.waiting, counts.accepted, counts.declined)),
+      counts.waiting ? h('button', { class: 'btn small', onclick: () => doc.editor.suggestions?.revealCurrent() }, t('Lihat usulan')) : null));
+  }
+
+  private renderActions(latex: boolean, selected: boolean) {
+    const labels = latex ? Object.fromEntries(LATEX_ACTIONS.map(([id, label]) => [id, t(label)])) : actionLabels();
+    const latexPrimary: QuickAction[] = selected ? ['latexEnhance', 'latexParaphrase'] : ['latexImprove'];
+    const primary: QuickAction[] = latex ? latexPrimary : ['review', 'proofread', 'improve', 'continue'];
+    const extra: QuickAction[] = latex
+      ? LATEX_ACTIONS.map(([id]) => id).filter(id => !isWritingAction(id))
+      : ['shorten', 'summarize', 'translate', 'explain'];
+    this.renderButtons(primary, labels);
     this.actions.append(documentMenu(docT('Tindakan dokumen lainnya'), () => extra.map(action => ({
       label: labels[action],
       action: () => this.quickAction(action),
@@ -198,7 +243,8 @@ export class DocumentChrome {
   }
 }
 
-export function documentEmptyState(doc: OpenDocument | null, local: boolean): HTMLElement | null {
+export function documentEmptyState(doc: OpenDocument | null, local: boolean, pdf: OpenPdf | null): HTMLElement | null {
+  if (pdf) return h('div', { class: 'ai-empty' }, docT('AI dapat membaca teks PDF yang sedang dibuka. Tanyakan isinya, atau minta ringkasan, penjelasan, review, atau terjemahan. PDF hasil scan tanpa teks belum bisa dibaca.'));
   if (doc && isLatex(doc.editor.language)) return h('div', { class: 'ai-empty' }, t('Asisten riset dan penulisan LaTeX. Pilih teks untuk memperbaiki tulisan, meninjau argumen, atau mencari referensi. Periksa hasil sebelum menerapkannya.'));
   if (doc) return h('div', { class: 'ai-empty', html: docT(`
         <b>Asisten menulis & review</b><br>
@@ -235,10 +281,9 @@ export function docPrefix(doc: DocRef, includeSelection = true): string {
   }, randomMarker(), includeSelection);
 }
 
-export function quickMessage(doc: DocRef, action: QuickAction, targetLanguage: string) {
+export function quickMessage(doc: DocRef, action: QuickAction, targetLanguage: string): string {
   const { editor, selection } = doc;
   const original = selection?.text ?? doc.original;
-  const range = selection ? docT('baris {0}–{1}', selection.startLine, selection.endLine) : '';
   const prompt = quickPrompt({
     action,
     name: editor.fileName,
@@ -247,13 +292,17 @@ export function quickMessage(doc: DocRef, action: QuickAction, targetLanguage: s
     range: selection ? `lines ${selection.startLine}–${selection.endLine}` : undefined,
     targetLanguage,
   });
-  const label = action === 'translate' ? docT('Terjemahkan') : actionLabels()[action];
   const diagnostics = action === 'latexFix' ? buildDiagnostics(doc) : '';
+  return docPrefix(doc, false) + prompt + diagnostics;
+}
+
+/** What the chat shows for a quick action. */
+export function quickLabel(doc: DocRef, action: QuickAction): string {
+  const { editor, selection } = doc;
+  const range = selection ? docT('baris {0}–{1}', selection.startLine, selection.endLine) : '';
+  const label = action === 'translate' ? docT('Terjemahkan') : actionLabels()[action];
   const section = doc.sectionNumber && doc.sectionCount && doc.sectionCount > 1 ? ' · ' + t('Bagian {0} dari {1}', doc.sectionNumber, doc.sectionCount) : '';
-  return {
-    text: docPrefix(doc, false) + prompt + diagnostics,
-    shown: `${label}: ${editor.fileName}${range ? ` (${range})` : ''}${section}`,
-  };
+  return `${label}: ${editor.fileName}${range ? ` (${range})` : ''}${section}`;
 }
 
 function buildDiagnostics(doc: DocRef): string {
@@ -304,10 +353,12 @@ function sentDocument(current: DocRef | undefined, documents: OpenDocument[]): O
 
 function listDocuments(chat: DocumentChat): string {
   const documents = openDocuments(chat.pane).filter(open => open.editor !== chat.excluded);
-  if (!documents.length) return '(no open documents)';
-  return documents.map(({ editor }) =>
+  const pdfs = listPdfs(chat);
+  if (!documents.length) return pdfs || '(no open documents)';
+  const editors = documents.map(({ editor }) =>
     `${editor.untitled ? 'untitled' : 'file'}: ${JSON.stringify(editor.fileName)}\npath: ${editor.path}\nlanguage: ${editor.language}; lines: ${editor.text().split('\n').length}; dirty: ${editor.dirty}`
   ).join('\n\n');
+  return pdfs ? `${editors}\n\n${pdfs}` : editors;
 }
 
 function readDocument(editor: EditorView, selection: DocRef['selection']): string {
@@ -325,7 +376,8 @@ function readEdit(edit: unknown, index: number) {
   if (typeof fields.old_text !== 'string' || typeof fields.new_text !== 'string') {
     throw new Error(`edit ${index + 1} needs string old_text and new_text`);
   }
-  return { old_text: fields.old_text, new_text: fields.new_text };
+  const reason = typeof fields.reason === 'string' ? fields.reason : '';
+  return { old_text: fields.old_text, new_text: fields.new_text, reason };
 }
 
 export function readDocumentEdits(edits: unknown) {
@@ -336,6 +388,14 @@ export function readDocumentEdits(edits: unknown) {
 function editDocument(editor: EditorView, edits: unknown): string {
   const changed = editor.aiApplyEdits(readDocumentEdits(edits));
   return `Edited ${editor.fileName} in the editor only (undoable): ${changed}. Nothing was saved.`;
+}
+
+function proposeEdits(editor: EditorView, edits: unknown): string {
+  if (!isLatex(editor.language) || !editor.suggestions) throw new Error('propose_edits works only on LaTeX documents; use edit_document.');
+  const proposals = readDocumentEdits(edits);
+  const refused = editor.suggestions.propose(proposals);
+  const shown = `${proposals.length - refused.length} suggestions are shown in ${editor.fileName}. The user decides on each one; nothing was changed. Do not repeat them.`;
+  return refused.length ? `${shown}\nRefused:\n${refused.join('\n')}` : shown;
 }
 
 function writeDocument(editor: EditorView, args: DocToolArgs): string {
@@ -380,6 +440,8 @@ export async function documentTool(chat: DocumentChat, name: string, args: DocTo
       return editDocument(editor, args.edits);
     case 'write_document':
       return writeDocument(editor, args);
+    case 'propose_edits':
+      return proposeEdits(editor, args.edits);
     default:
       throw new Error('Unknown document tool ' + name);
   }
@@ -400,7 +462,7 @@ export function summarizeDocumentTool(name: string, args: DocToolArgs, max: numb
   let document = docT('dokumen aktif saat pesan dikirim');
   if (typeof args.document === 'string' && args.document) document = args.document;
   if (name === 'list_documents') return docT('Dokumen yang terbuka untuk chat ini');
-  if (name === 'edit_document') {
+  if (name === 'edit_document' || name === 'propose_edits') {
     const edits: unknown[] = Array.isArray(args.edits) ? args.edits : [];
     const count = docT('{0} perubahan', edits.length);
     let summary = `\n${document}`;

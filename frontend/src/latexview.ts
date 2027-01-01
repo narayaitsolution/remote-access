@@ -7,6 +7,7 @@ import type { FileView } from './viewers';
 import { hooks, saveSettingsSoon, store } from './state';
 import { keyLabel, keyOf, matchKey } from './keys';
 import { h, errMsg, isModalOpen, openModal, toast, closeContextMenuWithin, contextMenu } from './ui';
+import { icons } from './icons';
 import { t } from './i18n';
 import { PdfPreview } from './latexpreview';
 import { useTexProject } from './latexlang';
@@ -38,6 +39,25 @@ const button = (label: string, action: () => void) => h('button', { type: 'butto
 const preference = (key: string) => localStorage.getItem('latex.' + key);
 const remember = (key: string, value: string) => localStorage.setItem('latex.' + key, value);
 
+/** Drag or arrow keys move a divider; Home and End go to its limits. */
+function bindDivider(divider: HTMLElement, steps: Record<string, number>, drag: (event: PointerEvent) => void, set: (percent: number) => void) {
+  divider.addEventListener('pointerdown', event => {
+    if (event.button !== 0) return;
+    divider.setPointerCapture(event.pointerId);
+    drag(event);
+  });
+  divider.addEventListener('pointermove', event => {
+    if (divider.hasPointerCapture(event.pointerId)) drag(event);
+  });
+  divider.addEventListener('keydown', event => {
+    const limits: Record<string, number> = { Home: Number(divider.ariaValueMin), End: Number(divider.ariaValueMax) };
+    const value = event.key in steps ? Number(divider.ariaValueNow) + steps[event.key] : limits[event.key];
+    if (value === undefined) return;
+    event.preventDefault();
+    set(value);
+  });
+}
+
 interface Build {
   requestId: string;
   cancelled: boolean;
@@ -59,9 +79,12 @@ export class LatexView implements FileView {
   private panel = h('div', { class: 'latex-panel' });
   private notice = h('div', { class: 'latex-notice', role: 'status', hidden: true });
   private problems = h('section', { class: 'latex-problems', hidden: true, 'aria-label': t('Masalah LaTeX') });
+  private source: HTMLElement;
   private split = h('div', { class: 'latex-split' });
   private divider = h('div', { class: 'latex-divider', role: 'separator', tabindex: '0', 'aria-orientation': 'vertical',
     'aria-label': t('Lebar sumber LaTeX'), 'aria-valuemin': '20', 'aria-valuemax': '80' });
+  private problemDivider = h('div', { class: 'latex-divider horizontal', role: 'separator', tabindex: '0', 'aria-orientation': 'horizontal',
+    'aria-label': t('Tinggi daftar masalah'), 'aria-valuemin': '10', 'aria-valuemax': '80', 'aria-valuenow': '32', hidden: true });
   private preview = new PdfPreview((page, x, y) => void this.inverse(page, x, y));
   private engine = h('select', { 'aria-label': t('Mesin LaTeX') });
   private progress = h('progress', { 'aria-label': t('Kompilasi LaTeX'), hidden: true });
@@ -88,14 +111,16 @@ export class LatexView implements FileView {
     const toolbar = this.makeToolbar();
     this.editor.crumbExtra = toolbar;
     this.editor.crumbElement.querySelector('.ed-spacer')?.after(toolbar);
-    const source = h('div', { class: 'latex-source' }, this.editor.el, this.problems);
+    this.source = h('div', { class: 'latex-source' }, this.editor.el, this.problemDivider, this.problems);
     this.panel.append(this.notice, this.preview.controls, this.preview.body);
-    this.split.append(source, this.divider, this.panel);
+    this.split.append(this.source, this.divider, this.panel);
     this.el = h('div', { class: 'latex-view' }, this.editor.crumbElement, this.split);
     const previewDefault = isSource(path) || !isLatexFile(path) && initial?.language === 'latex';
     this.setPreview(previewDefault && !store.settings.latexPreviewOff);
     this.resize(Number(preference('width')) || 55);
-    this.bindDivider();
+    const problemsHeight = Number(preference('problemsHeight'));
+    if (problemsHeight) this.resizeProblems(problemsHeight);
+    this.bindDividers();
     this.el.addEventListener('keydown', event => {
       if (isModalOpen() || event.repeat || event.getModifierState('AltGraph')) return;
       if (matchKey(event, keyOf('latex_build'))) this.runOrStop();
@@ -164,31 +189,53 @@ export class LatexView implements FileView {
   }
 
   private resize(width: number) {
-    const value = Math.max(20, Math.min(80, Math.round(width)));
+    const value = this.setDivider(this.divider, width);
     this.split.style.setProperty('--latex-source-width', value + '%');
-    this.divider.setAttribute('aria-valuenow', String(value));
+    remember('width', String(value));
+  }
+
+  private resizeProblems(height: number) {
+    const value = this.setDivider(this.problemDivider, height);
+    this.problems.style.height = value + '%';
+    this.problems.style.maxHeight = 'none';
+    remember('problemsHeight', String(value));
+  }
+
+  private setDivider(divider: HTMLElement, percent: number): number {
+    const value = Math.max(Number(divider.ariaValueMin), Math.min(Number(divider.ariaValueMax), Math.round(percent)));
+    divider.ariaValueNow = String(value);
     return value;
   }
 
-  private bindDivider() {
-    const move = (event: PointerEvent) => {
+  private bindDividers() {
+    bindDivider(this.divider, { ArrowLeft: -2, ArrowRight: 2 }, event => {
       const rect = this.split.getBoundingClientRect();
-      if (rect.width > 0) remember('width', String(this.resize((event.clientX - rect.left) * 100 / rect.width)));
-    };
-    this.divider.addEventListener('pointerdown', event => {
-      if (event.button !== 0) return;
-      this.divider.setPointerCapture(event.pointerId);
-      move(event);
-    });
-    this.divider.addEventListener('pointermove', event => {
-      if (this.divider.hasPointerCapture(event.pointerId)) move(event);
-    });
-    this.divider.addEventListener('keydown', event => {
-      const now = Number(this.divider.getAttribute('aria-valuenow'));
-      const width = { ArrowLeft: now - 2, ArrowRight: now + 2, Home: 20, End: 80 }[event.key];
-      if (width === undefined) return;
-      event.preventDefault();
-      remember('width', String(this.resize(width)));
+      if (rect.width > 0) this.resize((event.clientX - rect.left) * 100 / rect.width);
+    }, width => this.resize(width));
+    bindDivider(this.problemDivider, { ArrowUp: 2, ArrowDown: -2 }, event => {
+      const rect = this.source.getBoundingClientRect();
+      if (rect.height > 0) this.resizeProblems((rect.bottom - event.clientY) * 100 / rect.height);
+    }, height => this.resizeProblems(height));
+  }
+
+  private showProblems(visible: boolean) {
+    const minimized = preference('problemsMinimized') === '1';
+    this.problems.hidden = !visible;
+    this.problems.classList.toggle('minimized', minimized);
+    this.problemDivider.hidden = !visible || minimized;
+  }
+
+  private minimizeButton(): HTMLButtonElement {
+    const minimized = preference('problemsMinimized') === '1';
+    const label = minimized ? t('Tampilkan daftar masalah') : t('Kecilkan daftar masalah');
+    return h('button', {
+      type: 'button', class: 'icon-btn latex-problem-toggle', title: label, 'aria-label': label, 'aria-expanded': String(!minimized),
+      html: minimized ? icons.arrowUp : icons.arrowDown,
+      onclick: () => {
+        remember('problemsMinimized', minimized ? '0' : '1');
+        this.renderProblems();
+        this.problems.querySelector<HTMLElement>('.latex-problem-toggle')?.focus();
+      },
     });
   }
 
@@ -230,7 +277,7 @@ export class LatexView implements FileView {
       this.lastBuild = null;
       ++this.previewRevision;
       this.preview.reset();
-      this.problems.hidden = true;
+      this.showProblems(false);
       this.showNotice();
       this.updateToolbar();
     }
@@ -550,12 +597,12 @@ export class LatexView implements FileView {
     this.filter.onchange = () => this.renderProblems();
     const issues = result.issues.filter(issue => selection === 'all' || issue.severity === selection);
     this.problems.replaceChildren(h('div', { class: 'latex-problem-bar' }, this.filter,
-      button(t('Log lengkap'), () => void this.log())),
+      button(t('Log lengkap'), () => void this.log()), this.minimizeButton()),
     h('div', { class: 'latex-problem-list' }, ...issues.map(issue => h('button', {
       type: 'button', class: 'latex-result', 'data-severity': issue.severity, disabled: !issue.line,
       onclick: () => void this.showLine(issue.file || this.mainFile, issue.line),
     }, t(severityNames[issue.severity]) + ' · ' + (issue.file ? issue.file.split('/').at(-1) + ':' + issue.line + ' · ' : '') + issue.message))));
-    this.problems.hidden = false;
+    this.showProblems(true);
   }
 
   private async log() {

@@ -8,6 +8,7 @@ import { t } from './i18n';
 import { keyLabel, keyOf, monacoKeys } from './keys';
 import { findFiles } from './findfiles';
 import { aiActionsFor, editorMenuButtons } from './editormenu';
+import { Suggestions } from './suggestions';
 import { chooseSaveTarget, saveToTarget } from './saveas';
 
 type MonacoMod = typeof import('./monaco');
@@ -50,6 +51,7 @@ export class EditorView {
   private status: HTMLElement;
   private crumb: HTMLElement;
   private ed: import('monaco-editor').editor.IStandaloneCodeEditor | null = null;
+  private writingSuggestions: Suggestions | null = null;
   private stamp = '';
   private savedVersion = 0;
   private saving = false;
@@ -77,6 +79,7 @@ export class EditorView {
   crumbExtra: HTMLElement | null = null;
   get crumbElement() { return this.crumb; }
   get code() { return this.ed; }
+  get suggestions() { return this.writingSuggestions; }
   setDiagnostics(owner: string, issues: { line: number; severity: 'error' | 'warning' | 'info'; message: string }[]) {
     const model = this.ed?.getModel();
     const monaco = this.monaco;
@@ -146,7 +149,7 @@ export class EditorView {
       folding: true,
       showFoldingControls: 'mouseover',
       guides: { indentation: true, bracketPairs: 'active' },
-      stickyScroll: { enabled: true },
+      stickyScroll: { enabled: false },
       linkedEditing: true,
       autoClosingBrackets: 'languageDefined',
       autoClosingQuotes: 'languageDefined',
@@ -163,6 +166,7 @@ export class EditorView {
       bracketPairColorization: { enabled: true },
       unicodeHighlight: { ambiguousCharacters: false },
     });
+    this.writingSuggestions = new Suggestions(this.ed, model, monaco);
     this.savedVersion = model.getAlternativeVersionId();
     this.restoredDirty = !!this.initial?.text || typeof this.recovery?.text === 'string';
     this.loading = false;
@@ -807,6 +811,8 @@ export class EditorView {
     clearTimeout(this.statTimer);
     this.aiTimers.forEach(timer => clearTimeout(timer));
     this.offCompanion?.();
+    this.writingSuggestions?.dispose();
+    this.writingSuggestions = null;
     const m = this.ed?.getModel();
     this.ed?.dispose();
     this.ed = null;

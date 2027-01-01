@@ -100,6 +100,15 @@ export class PdfPreview {
     if (old) await old.destroy();
   }
 
+  get pageCount() { return this.doc?.numPages ?? 0; }
+
+  async pageText(number: number): Promise<string> {
+    if (!this.doc) throw new Error(t('PDF belum siap.'));
+    const page = await this.doc.getPage(number);
+    const { items } = await page.getTextContent();
+    return items.map(item => 'str' in item ? item.str + (item.hasEOL ? '\n' : '') : '').join('').trim();
+  }
+
   private replaceDocument(doc: PDFDocumentProxy, next: HTMLDivElement, size: { width: number; height: number }) {
     const top = this.body.scrollTop, left = this.body.scrollLeft;
     this.stopRendering();
@@ -236,7 +245,7 @@ export class PdfPreview {
     this.jump(current);
   }
 
-  private currentPage() {
+  currentPage() {
     const top = this.body.getBoundingClientRect().top;
     let start = 0, end = this.pages.children.length;
     while (start < end) {

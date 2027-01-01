@@ -66,6 +66,14 @@ export function Close(arg1) {
   return window['go']['main']['App']['Close'](arg1);
 }
 
+export function CloseApp() {
+  return window['go']['main']['App']['CloseApp']();
+}
+
+export function CloseQuestion() {
+  return window['go']['main']['App']['CloseQuestion']();
+}
+
 export function Connect(arg1, arg2, arg3, arg4, arg5) {
   return window['go']['main']['App']['Connect'](arg1, arg2, arg3, arg4, arg5);
 }
