@@ -21,6 +21,8 @@ export function Autostart():Promise<string>;
 
 export function CancelFind(arg1:string):Promise<void>;
 
+export function CancelTexBuild(arg1:string):Promise<void>;
+
 export function CancelTransfer(arg1:string):Promise<void>;
 
 export function CaptureTmux(arg1:string,arg2:number):Promise<string>;
@@ -85,6 +87,8 @@ export function Info(arg1:string):Promise<main.SessionInfo>;
 
 export function InstallDep(arg1:string):Promise<void>;
 
+export function InstallTex():Promise<void>;
+
 export function KickDesktopClient(arg1:string):Promise<void>;
 
 export function ListAIProviders():Promise<Array<main.AIProviderView>>;
@@ -137,6 +141,8 @@ export function Reconnect(arg1:string,arg2:string):Promise<void>;
 
 export function Remove(arg1:string,arg2:Array<string>):Promise<void>;
 
+export function RemoveTexAux(arg1:string,arg2:string,arg3:Array<string>):Promise<void>;
+
 export function Rename(arg1:string,arg2:string,arg3:string):Promise<void>;
 
 export function ReopenLocalEdit(arg1:string):Promise<void>;
@@ -161,6 +167,8 @@ export function SaveProfile(arg1:main.ProfileInput):Promise<main.ProfileView>;
 
 export function SaveSettings(arg1:main.Settings):Promise<void>;
 
+export function SearchPapers(arg1:string,arg2:number):Promise<Array<main.Paper>>;
+
 export function SetAutostart(arg1:boolean):Promise<void>;
 
 export function SetDesktopHost(arg1:boolean,arg2:string,arg3:number,arg4:boolean):Promise<void>;
@@ -170,6 +178,16 @@ export function SetUnsavedCount(arg1:number):Promise<void>;
 export function StartupFiles():Promise<Array<string>>;
 
 export function TestAIProvider(arg1:main.AIProviderInput):Promise<Array<string>>;
+
+export function TexBuild(arg1:string,arg2:main.TexBuildRequest):Promise<main.TexBuildResult>;
+
+export function TexCheck(arg1:string):Promise<main.TexStatus>;
+
+export function TexForward(arg1:string,arg2:string,arg3:string,arg4:number,arg5:number):Promise<main.TexForwardResult>;
+
+export function TexInverse(arg1:string,arg2:string,arg3:number,arg4:number,arg5:number):Promise<main.TexInverseResult>;
+
+export function TexProjectInfo(arg1:string,arg2:string):Promise<main.TexProject>;
 
 export function Upload(arg1:string,arg2:Array<string>,arg3:string):Promise<void>;
 

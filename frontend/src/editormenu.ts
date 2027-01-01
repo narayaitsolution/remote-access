@@ -4,11 +4,15 @@ import { errMsg, h, toast, type MenuItem } from './ui';
 import { t } from './i18n';
 import { keyOf } from './keys';
 import { textOps } from './textops';
+import { newLatexDocument } from './latextemplates';
+import { isLatex, LATEX_ACTIONS } from './latexai';
 
-export const aiActions = [
+const aiActions = [
   ['review', 'Review'], ['proofread', 'Perbaiki ejaan'], ['improve', 'Perbagus'], ['shorten', 'Persingkat'],
   ['continue', 'Lanjutkan'], ['summarize', 'Ringkas'], ['translate', 'Terjemahkan…'], ['explain', 'Jelaskan'],
 ];
+
+export const aiActionsFor = (language: string) => isLatex(language) ? LATEX_ACTIONS : aiActions;
 
 interface EditorMenuActions {
   showMenu: (event: MouseEvent, items: MenuItem[]) => void;
@@ -35,6 +39,7 @@ function commandItem(actions: EditorMenuActions, label: string, id: string) {
 function fileItems(editor: EditorView): MenuItem[] {
   return [
     action('Dokumen baru', () => void hooks.newDocument(), 'editor_new'),
+    action('Dokumen LaTeX baru…', () => void newLatexDocument()),
     action('Buka file…', () => void hooks.openDocuments(), 'editor_open'),
     action('Buka folder…', () => void hooks.openFolder()),
     action('Simpan', () => void editor.save(), 'editor_save'),
@@ -116,7 +121,7 @@ export function editorMenuButtons(editor: EditorView, actions: EditorMenuActions
     ['Tampilan', () => viewItems(actions)],
     ['Encoding', () => [...actions.encodingItems(), { sep: true }, ...actions.eolItems()]],
     ['Bahasa', () => [action('Pilih bahasa', () => void actions.pickLanguage(), 'editor_language')]],
-    ['AI', () => aiActions.map(([id, label]) => action(label, () => hooks.aiAction(id)))],
+    ['AI', () => aiActionsFor(editor.language).map(([id, label]) => action(label, () => hooks.aiAction(id)))],
   ];
   const buttons = menus.map(([label, items]) => h('button', {
     class: 'ed-st-btn',

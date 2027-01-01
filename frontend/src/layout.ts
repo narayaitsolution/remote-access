@@ -11,6 +11,7 @@ import type { Sidebar } from './sidebar';
 import { confirmDialog, h, isModalOpen, toast, errMsg } from './ui';
 import { type DocumentBackup, rememberFile, fileKey, savingTargets } from './editor';
 import { hasReadOnlyViewer } from './viewers';
+import { LatexView } from './latexview';
 import { DocumentBackupManager } from './documentbackup';
 import { findFiles } from './findfiles';
 import { showHost, watchHost } from './host';
@@ -130,7 +131,10 @@ export class Layout {
         if (pane.editor?.dirty) await pane.editor.save();
       }
     };
-    hooks.editorSaved = () => this.backup.schedule(true);
+    hooks.editorSaved = editor => {
+      this.backup.schedule(true);
+      if (editor) LatexView.documentSaved(editor);
+    };
     hooks.openAITerminal = (src, dir) => this.openAITerminal(src, dir);
     hooks.revealPane = p => {
       const tab = this.tabs.find(t => t.panes().includes(p));
@@ -140,6 +144,10 @@ export class Layout {
     hooks.toggleFullscreen = () => { void this.toggleFullscreen(); };
     hooks.focusPane = p => this.focusPane(p);
     hooks.activePane = () => this.cur?.active ?? null;
+    hooks.latexView = () => {
+      const view = this.cur?.active.editor;
+      return view instanceof LatexView ? view : null;
+    };
     hooks.allPanes = () => this.tabs.flatMap(t => t.panes());
     hooks.enterPressed = p => { if (p === this.cur?.active) this.sidebar.poke(); };
 

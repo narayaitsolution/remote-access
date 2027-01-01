@@ -31,13 +31,16 @@ type Settings struct {
 	DownloadDir      string            `toml:"download_dir" json:"downloadDir"`
 	AIVisible        bool              `toml:"ai_visible" json:"aiVisible"`
 	AIWidth          int               `toml:"ai_width" json:"aiWidth"`
-	AIProvider       string            `toml:"ai_provider" json:"aiProvider"`                  // "claude" or "codex"
-	AIModels         map[string]string `toml:"ai_models" json:"aiModels"`                      // provider -> chosen model
-	Language         string            `toml:"language" json:"language"`                       // "" = Windows language, "id", "en"; applied at start-up
-	SkipUpdate       string            `toml:"skip_update_version" json:"skipUpdate"`          // update the user chose to skip at start-up
-	SetupDone        bool              `toml:"setup_done" json:"setupDone"`                    // first-run environment check shown
-	EditorWordWrap   bool              `toml:"editor_word_wrap" json:"editorWordWrap"`         // code editor: wrap long lines (Alt+Z)
-	EditorTabSize    int               `toml:"editor_tab_size" json:"editorTabSize"`           // code editor: tab width when the file gives no hint
+	AIProvider       string            `toml:"ai_provider" json:"aiProvider"`          // "claude" or "codex"
+	AIModels         map[string]string `toml:"ai_models" json:"aiModels"`              // provider -> chosen model
+	Language         string            `toml:"language" json:"language"`               // "" = Windows language, "id", "en"; applied at start-up
+	SkipUpdate       string            `toml:"skip_update_version" json:"skipUpdate"`  // update the user chose to skip at start-up
+	SetupDone        bool              `toml:"setup_done" json:"setupDone"`            // first-run environment check shown
+	EditorWordWrap   bool              `toml:"editor_word_wrap" json:"editorWordWrap"` // code editor: wrap long lines (Alt+Z)
+	EditorTabSize    int               `toml:"editor_tab_size" json:"editorTabSize"`   // code editor: tab width when the file gives no hint
+	LatexEngine      string            `toml:"latex_engine" json:"latexEngine"`
+	LatexAutoBuild   bool              `toml:"latex_auto_build" json:"latexAutoBuild"`
+	LatexPreviewOff  bool              `toml:"latex_preview_off" json:"latexPreviewOff"`
 	AIAgentMode      bool              `toml:"ai_agent_mode" json:"aiAgentMode"`               // AI Sidebar works visibly on the screen (agent mode)
 	Companion        bool              `toml:"ai_companion" json:"companion"`                  // AI Companion: inline code suggestions in the editor
 	CompanionProv    string            `toml:"ai_companion_provider" json:"companionProvider"` // "" = first usable provider
@@ -151,6 +154,8 @@ func defaultKeys() map[string]string {
 		"editor_wrap":          "Alt+Z",
 		"editor_language":      "Ctrl+K M",
 		"editor_suggest":       "Alt+\\",
+		"latex_build":          "Ctrl+Alt+B",
+		"latex_sync":           "Ctrl+Alt+J",
 		"server_new":           "Ctrl+N",
 		"server_edit":          "Ctrl+E",
 		"server_delete":        "Delete",
@@ -162,10 +167,10 @@ func defaultKeys() map[string]string {
 	}
 }
 
-const keysVersion = 2
+const keysVersion = 3
 
 var editorKeys = []string{"editor_new", "editor_open", "editor_save_as", "editor_save_all",
-	"find_in_files", "editor_bookmark", "editor_bookmark_next", "editor_bookmark_prev"}
+	"find_in_files", "editor_bookmark", "editor_bookmark_next", "editor_bookmark_prev", "latex_build", "latex_sync"}
 
 // migrateKeys moves shortcuts still on an older default to the new one, once;
 // shortcuts the user changed themselves are left alone.
@@ -225,6 +230,7 @@ func defaultConfig() Config {
 		AIProvider:       "claude",
 		AIModels:         map[string]string{},
 		EditorTabSize:    4,
+		LatexEngine:      "auto",
 		RecentFiles:      []string{},
 		Keys:             defaultKeys(),
 		KeysVersion:      keysVersion,
@@ -274,6 +280,9 @@ func loadConfig(path string) (Config, error) {
 	}
 	if cfg.Settings.EditorTabSize < 1 || cfg.Settings.EditorTabSize > 16 {
 		cfg.Settings.EditorTabSize = 4
+	}
+	if cfg.Settings.LatexEngine == "" {
+		cfg.Settings.LatexEngine = "auto"
 	}
 	// Fill in any shortcut missing from the file.
 	if cfg.Settings.Keys == nil {

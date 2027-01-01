@@ -51,6 +51,8 @@ const GROUPS: { title: () => string; actions: Action[] }[] = [
     act('editor_wrap', 'editor', () => t('Bungkus baris panjang')),
     act('editor_language', 'editor', () => t('Ganti bahasa sintaks'), true),
     act('editor_suggest', 'editor', () => t('AI Companion: Minta Saran')),
+    act('latex_build', 'editor', () => t('Kompilasi LaTeX')),
+    act('latex_sync', 'editor', () => t('Sinkronkan PDF')),
   ] },
   { title: () => t('Daftar server'), actions: [
     act('server_new', 'picker', () => t('Server baru')),
@@ -68,7 +70,8 @@ const GROUPS: { title: () => string; actions: Action[] }[] = [
 const ACTIONS = GROUPS.flatMap(g => g.actions);
 
 /** The shortcut of an action, '' when it has none. */
-export const keyOf = (id: string): string => store.settings.keys?.[id] ?? '';
+const latexDefaults: Record<string, string> = { latex_build: 'Ctrl+Alt+B', latex_sync: 'Ctrl+Alt+J' };
+export const keyOf = (id: string): string => store.settings.keys?.[id] ?? latexDefaults[id] ?? '';
 /** For tooltips and hints. */
 export const keyLabel = (id: string): string => keyOf(id) || '—';
 
@@ -154,7 +157,7 @@ function clashes(a: string, b: string): boolean {
 }
 
 export async function showKeymap() {
-  const defaults: Record<string, string> = await GetDefaultKeys();
+  const defaults: Record<string, string> = { ...latexDefaults, ...await GetDefaultKeys() };
   const buttons = new Map<string, HTMLButtonElement>();
   const note = h('div', { class: 'key-note' });
   const recorder: { stop?: () => void } = {};

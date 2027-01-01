@@ -2,6 +2,7 @@ import './aidocs.css';
 import type { EditorView } from './editor';
 import { documentPrefix, matchDocuments, quickPrompt, randomMarker, type QuickAction } from './docai';
 import { getLang, t } from './i18n';
+import { isLatex, LATEX_ACTIONS, latexFacts, type LatexProject } from './latexai';
 import type { AIText } from './i18n-en-ai';
 import type { Pane } from './pane';
 import { hooks } from './state';
@@ -20,6 +21,24 @@ export interface DocRef extends OpenDocument {
   original: string;
   selection: ReturnType<EditorView['selectionInfo']>;
   offsets: ReturnType<EditorView['selectionOffsets']>;
+  section?: Map<number, { end: number; text: string }>;
+  sectionNumber?: number;
+  sectionCount?: number;
+  diagnostics?: string[];
+}
+
+interface LatexViewHook {
+  editor: EditorView;
+  mainFile: string;
+  lastBuild: unknown;
+  project: LatexProject | null;
+  build(): Promise<unknown>;
+}
+
+export function latexView(doc: OpenDocument): LatexViewHook | null {
+  const hook = (hooks as typeof hooks & { latexView?: () => LatexViewHook | null }).latexView;
+  const view = hook?.();
+  return view?.editor === doc.editor ? view : null;
 }
 
 type DocToolArgs = Record<string, unknown>;
@@ -70,6 +89,7 @@ export function documentMenu(label: string, items: () => MenuItem[], text = '⋯
 
 function actionLabels(): Record<QuickAction, string> {
   return {
+    ...Object.fromEntries(LATEX_ACTIONS.map(([id, label]) => [id, t(label)])) as Record<typeof LATEX_ACTIONS[number][0], string>,
     review: docT('Review'),
     proofread: docT('Perbaiki ejaan'),
     improve: docT('Perbagus'),
@@ -82,6 +102,7 @@ function actionLabels(): Record<QuickAction, string> {
 }
 
 function documentPlaceholder(doc: OpenDocument | null, local: boolean): string {
+  if (doc && isLatex(doc.editor.language)) return t('Minta bantuan menulis, meninjau, atau mencari referensi…');
   if (doc) return docT('Minta penulisan atau review dokumen…  (Enter kirim · Shift+Enter baris baru)');
   if (local) return docT('Tanya tentang penulisan atau buka dokumen…  (Enter kirim · Shift+Enter baris baru)');
   return t('Tanya apa saja, atau minta bantuan di server…  (Enter kirim · Shift+Enter baris baru)');
@@ -126,7 +147,7 @@ export class DocumentChrome {
     }
     const selection = doc?.editor.selectionInfo();
     const key = doc
-      ? JSON.stringify([doc.pane.id, doc.editor.fileName, selection?.startLine, selection?.endLine, this.excluded])
+      ? JSON.stringify([doc.pane.id, doc.editor.fileName, doc.editor.language, selection?.startLine, selection?.endLine, this.excluded])
       : String(local);
     if (key === this.key) return;
     this.key = key;
@@ -138,7 +159,7 @@ export class DocumentChrome {
     this.actions.replaceChildren();
     if (!doc) return;
     if (!this.excluded) this.context.append(this.chip(doc, selection ?? null));
-    this.renderActions();
+    this.renderActions(isLatex(doc.editor.language));
   }
 
   private chip(doc: OpenDocument, selection: DocRef['selection']): HTMLElement {
@@ -160,10 +181,10 @@ export class DocumentChrome {
       }, '×'));
   }
 
-  private renderActions() {
-    const labels = actionLabels();
-    const primary: QuickAction[] = ['review', 'proofread', 'improve', 'continue'];
-    const extra: QuickAction[] = ['shorten', 'summarize', 'translate', 'explain'];
+  private renderActions(latex: boolean) {
+    const labels = latex ? Object.fromEntries(LATEX_ACTIONS.map(([id, label]) => [id, t(label)])) : actionLabels();
+    const primary: QuickAction[] = latex ? LATEX_ACTIONS.slice(0, 6).map(([id]) => id) : ['review', 'proofread', 'improve', 'continue'];
+    const extra: QuickAction[] = latex ? LATEX_ACTIONS.slice(6).map(([id]) => id) : ['shorten', 'summarize', 'translate', 'explain'];
     for (const action of primary) {
       this.actions.append(h('button', {
         class: 'btn small ghost',
@@ -178,6 +199,7 @@ export class DocumentChrome {
 }
 
 export function documentEmptyState(doc: OpenDocument | null, local: boolean): HTMLElement | null {
+  if (doc && isLatex(doc.editor.language)) return h('div', { class: 'ai-empty' }, t('Asisten riset dan penulisan LaTeX. Pilih teks untuk memperbaiki tulisan, meninjau argumen, atau mencari referensi. Periksa hasil sebelum menerapkannya.'));
   if (doc) return h('div', { class: 'ai-empty', html: docT(`
         <b>Asisten menulis & review</b><br>
         Dokumen aktif disertakan sebagai konteks. Pilih bagian teks untuk memfokuskan permintaan, atau gunakan seluruh dokumen.<br><br>
@@ -202,7 +224,8 @@ export function docPrefix(doc: DocRef, includeSelection = true): string {
   let kind: Parameters<typeof documentPrefix>[0]['kind'] = 'remote file';
   if (editor.untitled) kind = 'unsaved new document';
   else if (doc.pane.editorSrc?.local) kind = 'local file';
-  return documentPrefix({
+  const context = isLatex(editor.language) ? latexFacts(doc.original, latexView(doc)?.mainFile || editor.path, doc.selection?.text) + '\n' : '';
+  return context + documentPrefix({
     name: editor.fileName,
     kind,
     language: editor.language,
@@ -220,15 +243,23 @@ export function quickMessage(doc: DocRef, action: QuickAction, targetLanguage: s
     action,
     name: editor.fileName,
     language: editor.language,
-    text: original.length <= 60000 ? original : undefined,
+    text: isLatex(editor.language) || original.length <= 60000 ? original : undefined,
     range: selection ? `lines ${selection.startLine}–${selection.endLine}` : undefined,
     targetLanguage,
   });
   const label = action === 'translate' ? docT('Terjemahkan') : actionLabels()[action];
+  const diagnostics = action === 'latexFix' ? buildDiagnostics(doc) : '';
+  const section = doc.sectionNumber && doc.sectionCount && doc.sectionCount > 1 ? ' · ' + t('Bagian {0} dari {1}', doc.sectionNumber, doc.sectionCount) : '';
   return {
-    text: docPrefix(doc, false) + prompt,
-    shown: `${label}: ${editor.fileName}${range ? ` (${range})` : ''}`,
+    text: docPrefix(doc, false) + prompt + diagnostics,
+    shown: `${label}: ${editor.fileName}${range ? ` (${range})` : ''}${section}`,
   };
+}
+
+function buildDiagnostics(doc: DocRef): string {
+  if (doc.diagnostics?.length) return '\nBuild diagnostics (material):\n' + JSON.stringify(doc.diagnostics);
+  const build = latexView(doc)?.lastBuild;
+  return build ? '\nBuild diagnostics (material):\n' + JSON.stringify(build).slice(0, 16000) : '';
 }
 
 export function documentPanes(owner: Pane): Pane[] {
@@ -297,9 +328,13 @@ function readEdit(edit: unknown, index: number) {
   return { old_text: fields.old_text, new_text: fields.new_text };
 }
 
-function editDocument(editor: EditorView, edits: unknown): string {
+export function readDocumentEdits(edits: unknown) {
   if (!Array.isArray(edits) || !edits.length) throw new Error('edits is empty');
-  const changed = editor.aiApplyEdits(edits.map(readEdit));
+  return edits.map(readEdit);
+}
+
+function editDocument(editor: EditorView, edits: unknown): string {
+  const changed = editor.aiApplyEdits(readDocumentEdits(edits));
   return `Edited ${editor.fileName} in the editor only (undoable): ${changed}. Nothing was saved.`;
 }
 

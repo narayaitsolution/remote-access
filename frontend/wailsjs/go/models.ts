@@ -137,6 +137,9 @@ export namespace main {
 	    setupDone: boolean;
 	    editorWordWrap: boolean;
 	    editorTabSize: number;
+	    latexEngine: string;
+	    latexAutoBuild: boolean;
+	    latexPreviewOff: boolean;
 	    aiAgentMode: boolean;
 	    companion: boolean;
 	    companionProvider: string;
@@ -172,6 +175,9 @@ export namespace main {
 	        this.setupDone = source["setupDone"];
 	        this.editorWordWrap = source["editorWordWrap"];
 	        this.editorTabSize = source["editorTabSize"];
+	        this.latexEngine = source["latexEngine"];
+	        this.latexAutoBuild = source["latexAutoBuild"];
+	        this.latexPreviewOff = source["latexPreviewOff"];
 	        this.aiAgentMode = source["aiAgentMode"];
 	        this.companion = source["companion"];
 	        this.companionProvider = source["companionProvider"];
@@ -634,6 +640,36 @@ export namespace main {
 	        this.path = source["path"];
 	    }
 	}
+	export class Paper {
+	    title: string;
+	    authors: string[];
+	    year: number;
+	    venue: string;
+	    doi: string;
+	    url: string;
+	    type: string;
+	    citedBy: number;
+	    abstract: string;
+	    bibtex: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Paper(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.title = source["title"];
+	        this.authors = source["authors"];
+	        this.year = source["year"];
+	        this.venue = source["venue"];
+	        this.doi = source["doi"];
+	        this.url = source["url"];
+	        this.type = source["type"];
+	        this.citedBy = source["citedBy"];
+	        this.abstract = source["abstract"];
+	        this.bibtex = source["bibtex"];
+	    }
+	}
 	export class ProfileInput {
 	    id: string;
 	    type: string;
@@ -704,6 +740,231 @@ export namespace main {
 	    }
 	}
 	
+	export class TexBuildRequest {
+	    reqId: string;
+	    main: string;
+	    engine: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new TexBuildRequest(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.reqId = source["reqId"];
+	        this.main = source["main"];
+	        this.engine = source["engine"];
+	    }
+	}
+	export class TexIssue {
+	    file: string;
+	    line: number;
+	    severity: string;
+	    message: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new TexIssue(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.file = source["file"];
+	        this.line = source["line"];
+	        this.severity = source["severity"];
+	        this.message = source["message"];
+	    }
+	}
+	export class TexBuildResult {
+	    ok: boolean;
+	    pdf: string;
+	    log: string;
+	    issues: TexIssue[];
+	    sync: boolean;
+	    cancelled: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new TexBuildResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.ok = source["ok"];
+	        this.pdf = source["pdf"];
+	        this.log = source["log"];
+	        this.issues = this.convertValues(source["issues"], TexIssue);
+	        this.sync = source["sync"];
+	        this.cancelled = source["cancelled"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class TexCite {
+	    key: string;
+	    title: string;
+	    author: string;
+	    year: string;
+	    file: string;
+	    line: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new TexCite(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.key = source["key"];
+	        this.title = source["title"];
+	        this.author = source["author"];
+	        this.year = source["year"];
+	        this.file = source["file"];
+	        this.line = source["line"];
+	    }
+	}
+	export class TexForwardResult {
+	    page: number;
+	    x: number;
+	    y: number;
+	    w: number;
+	    h: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new TexForwardResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.page = source["page"];
+	        this.x = source["x"];
+	        this.y = source["y"];
+	        this.w = source["w"];
+	        this.h = source["h"];
+	    }
+	}
+	export class TexInverseResult {
+	    file: string;
+	    line: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new TexInverseResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.file = source["file"];
+	        this.line = source["line"];
+	    }
+	}
+	
+	export class TexLabel {
+	    name: string;
+	    file: string;
+	    line: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new TexLabel(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.file = source["file"];
+	        this.line = source["line"];
+	    }
+	}
+	export class TexOutlineItem {
+	    file: string;
+	    title: string;
+	    kind: string;
+	    line: number;
+	    level: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new TexOutlineItem(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.file = source["file"];
+	        this.title = source["title"];
+	        this.kind = source["kind"];
+	        this.line = source["line"];
+	        this.level = source["level"];
+	    }
+	}
+	export class TexProject {
+	    main: string;
+	    files: string[];
+	    labels: TexLabel[];
+	    cites: TexCite[];
+	    outline: TexOutlineItem[];
+	    truncated: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new TexProject(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.main = source["main"];
+	        this.files = source["files"];
+	        this.labels = this.convertValues(source["labels"], TexLabel);
+	        this.cites = this.convertValues(source["cites"], TexCite);
+	        this.outline = this.convertValues(source["outline"], TexOutlineItem);
+	        this.truncated = source["truncated"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class TexStatus {
+	    engine: string;
+	    engines: string[];
+	    version: string;
+	    installable: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new TexStatus(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.engine = source["engine"];
+	        this.engines = source["engines"];
+	        this.version = source["version"];
+	        this.installable = source["installable"];
+	    }
+	}
 	export class UpdateInfo {
 	    current: string;
 	    latest: string;

@@ -81,14 +81,29 @@ var aiTools = []mcpTool{
 	{"get_document", "Return the text, with line numbers, of a document open in the app's editor, including changes not saved yet, and the current selection. Default: the document the user is looking at.",
 		obj(map[string]any{"document": str("Open document name or path (optional).")})},
 	{"edit_document", "Make exact unique replacements in an open document. Changes are visible, highlighted and undoable, and remain unsaved until the user saves.",
-		obj(map[string]any{"document": str("Open document name or path (optional)."), "edits": map[string]any{"type": "array", "items": obj(map[string]any{
-			"old_text": str("Exact unique text to replace."), "new_text": str("Replacement text."),
-		}, "old_text", "new_text")}}, "edits")},
+		obj(map[string]any{
+			"document": str("Open document name or path (optional)."),
+			"edits": map[string]any{"type": "array", "items": obj(map[string]any{
+				"old_text": str("Exact unique text to replace."), "new_text": str("Replacement text."),
+			}, "old_text", "new_text")},
+			"allow_removal": map[string]any{"type": "boolean", "description": "Request explicit approval to remove protected LaTeX content or leave unbalanced braces."},
+		}, "edits")},
 	{"write_document", "Replace the entire open document, insert at the cursor or replace the selection, append, or open a new untitled document. The user saves the result.",
-		obj(map[string]any{"document": str("Open document name or path (optional)."), "content": str("Text to write."),
-			"mode":  map[string]any{"type": "string", "enum": []string{"replace", "insert", "append", "new"}},
-			"title": str("Optional title for a new document.")}, "content", "mode")},
+		obj(map[string]any{
+			"document":      str("Open document name or path (optional)."),
+			"content":       str("Text to write."),
+			"mode":          map[string]any{"type": "string", "enum": []string{"replace", "insert", "append", "new"}},
+			"title":         str("Optional title for a new document."),
+			"allow_removal": map[string]any{"type": "boolean", "description": "For replace mode, request explicit approval to remove protected LaTeX content or leave unbalanced braces."},
+		}, "content", "mode")},
 	{"list_documents", "List open documents the chat may use.", obj(map[string]any{})},
+	{"latex_project", "List the active LaTeX project's main file, files, outline, labels and citation keys, and the latest build errors.", obj(map[string]any{})},
+	{"latex_build", "Compile the active LaTeX project and return errors.", obj(map[string]any{})},
+	{"search_papers", "Search OpenAlex and Crossref for papers by topic keywords. Needs the user's permission.",
+		obj(map[string]any{
+			"query": map[string]any{"type": "string", "minLength": 1, "maxLength": 300},
+			"limit": map[string]any{"type": "integer", "minimum": 1, "maximum": 20},
+		}, "query")},
 	{"read_screen", "Read the text currently visible in the user's terminal (the remote server shell, or a program running in it such as opencode, vim or htop, often inside tmux). Also reports which program is in the foreground. Optionally include earlier history lines. Needs the user's permission.",
 		obj(map[string]any{"history_lines": num("Extra lines of scrollback/history above the visible screen to include (0-2000). Default 0.")})},
 	{"run_background", "Run a shell command on the remote server in a separate, hidden session. It does NOT appear on or interfere with the user's screen, and starts in the terminal's current directory. This is the default way to run commands for information or work (e.g. pwd, ls, df -h, systemctl status, git log). Needs the user's permission. Non-interactive commands only; no shell aliases or state from the user's terminal.",
@@ -450,6 +465,9 @@ func (a *App) AISend(chatID, provider, model, text, context string) error {
 		c.session, c.history = "", nil // a conversation cannot move between providers
 	}
 	restart := c.running && (c.provider != provider || c.model != model || c.context != context)
+	if strings.HasPrefix(provider, oaPrefix) && len(c.history) > 0 && c.context != context {
+		c.history[0] = map[string]any{"role": "system", "content": aiSystemPrompt(context)}
+	}
 	if switched && c.acp != nil {
 		a.ai.mu.Unlock()
 		a.stopChat(c)
@@ -478,9 +496,6 @@ func (a *App) AISend(chatID, provider, model, text, context string) error {
 		return a.runAntigravity(c, text)
 	}
 	if strings.HasPrefix(provider, oaPrefix) {
-		if c.history != nil && len(c.history) > 0 && c.context != context {
-			c.history[0] = map[string]any{"role": "system", "content": aiSystemPrompt(context)}
-		}
 		return a.runOpenAI(c, text)
 	}
 	return errors.New(L("provider tidak dikenal", "unknown provider"))

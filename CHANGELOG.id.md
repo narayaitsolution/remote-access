@@ -3,6 +3,15 @@
 Fitur baru menaikkan angka utama (mis. 10.0 → 11.0); perbaikan dan perubahan kecil menaikkan angka di belakang titik (mis. 8.1 → 8.2).
 Bagian setiap versi di file ini ditampilkan di jendela Informasi aplikasi dan di jendela update.
 
+## 16.0
+- **Editor LaTeX** untuk file di komputer ini maupun di server: teks di kiri, PDF di kanan. Ada pelengkapan perintah, `\ref`, dan `\cite`, kerangka dokumen, serta template artikel, IEEE, bab skripsi, presentasi, dan surat.
+- **Kompilasi** dengan Tectonic, latexmk, atau pdfLaTeX (`Ctrl+Alt+B`), bisa juga otomatis saat menyimpan. Kesalahan ditampilkan dalam daftar dan bisa diklik untuk menuju barisnya. Jika kompilasi gagal, PDF sebelumnya tetap ditampilkan.
+- **Lompat antara teks dan PDF**: klik dua kali di PDF untuk ke teks sumbernya, atau `Ctrl+Alt+J` untuk sebaliknya.
+- **Pasang Tectonic dari aplikasi** jika komputer ini belum punya LaTeX (sekitar 20 MB). Kompilasi pertama mengunduh paket LaTeX dan bisa memakan beberapa menit. File di server dikompilasi di server dengan LaTeX yang terpasang di sana.
+- **AI riset dan penulisan**: perbaiki tata bahasa, perjelas dan alirkan kalimat, ringkaskan, review ilmiah, perbaiki error LaTeX, tulis abstrak, serta periksa sitasi dan label. Bahasanya mengikuti dokumen.
+- **Pengaman hasil AI**: aplikasi memberi peringatan jika sitasi, label, atau rumus hilang atau berubah. Hasil tidak pernah disimpan otomatis.
+- **Cari referensi** di OpenAlex dan Crossref setelah Anda mengizinkan, lalu tambahkan ke file `.bib`. Hanya kata kunci pencarian yang dikirim.
+
 ## 15.6
 - **Editor teks untuk file lokal dan server**: buat dokumen, buka dan simpan file, simpan sebagai file baru di komputer ini atau server, dan simpan semua. Tersedia pilihan encoding, akhir baris, operasi baris, penanda, pencarian dalam file atau semua dokumen terbuka, serta daftar file terbaru.
 - **Dokumen belum disimpan dipulihkan** setelah aplikasi ditutup. File juga bisa dibuka dengan menyeretnya ke aplikasi atau memberikannya sebagai argumen saat aplikasi dijalankan.

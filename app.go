@@ -48,7 +48,8 @@ type App struct {
 
 	localEdits localEditManager
 
-	ai aiState
+	ai  aiState
+	tex texOperations
 
 	host  hostState // remote desktop to this computer
 	uiSrv uiServer  // remote desktop views
@@ -84,6 +85,7 @@ func (a *App) startup(ctx context.Context) {
 
 func (a *App) shutdown(ctx context.Context) {
 	a.backup.stop()
+	a.tex.stop()
 	a.findMu.Lock()
 	for _, req := range a.finds {
 		req.cancel()
@@ -269,6 +271,9 @@ func (a *App) SaveSettings(s Settings) error {
 	defer a.cfgMu.Unlock()
 	if s.Keys == nil {
 		s.Keys = a.cfg.Settings.Keys
+	}
+	if s.LatexEngine == "" {
+		s.LatexEngine = "auto"
 	}
 	trimRecentFiles(&s)
 	a.cfg.Settings = s

@@ -35,6 +35,8 @@
 .ai-doc-diff-same { color: var(--text-2); }
 .ai-doc-diff-add { color: var(--ok); }
 .ai-doc-diff-remove { color: var(--danger); }
+.ai-latex-warning { color: var(--danger); }
+.ai-latex-warning, .ai-latex-audit { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .ai-doc-menu:focus-visible, .ctx-item[role="button"]:focus-visible {
   outline: 2px solid var(--accent);

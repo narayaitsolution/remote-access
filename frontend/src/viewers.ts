@@ -6,6 +6,8 @@ import { ReadFileBase64 } from '../wailsjs/go/main/App';
 import { EditorView, type DocumentBackup } from './editor';
 import { h } from './ui';
 import { t } from './i18n';
+import { PdfPreview } from './latexpreview';
+import { LatexView, isLatexFile } from './latexview';
 
 /** Common shape of everything that can be shown in an editor-like tab. */
 export interface FileView {
@@ -58,8 +60,12 @@ export function hasReadOnlyViewer(path: string): boolean {
 }
 
 /** Creates the right view for a file name. */
-export function viewFor(sessionId: string, path: string, onChange: () => void, backup?: DocumentBackup, asText = false): FileView {
+export function viewFor(sessionId: string, path: string, onChange: () => void, backup?: DocumentBackup, asText = false, initial?: { text: string; language?: string }): FileView {
   const ext = extOf(path);
+  if (isLatexFile(path) || initial?.language === 'latex' || initial?.language === 'bibtex' || backup?.language === 'latex' || backup?.language === 'bibtex') {
+    return new LatexView(sessionId, path, onChange, initial, backup);
+  }
+  if (initial) return new EditorView(sessionId, path, onChange, initial);
   if (!asText && !backup?.text && hasReadOnlyViewer(path)) {
     if (ext === 'pdf') return new PdfView(sessionId, path);
     return new ImageView(sessionId, path);
@@ -113,85 +119,16 @@ class ImageView extends ReadOnlyView {
 }
 
 class PdfView extends ReadOnlyView {
-  private doc: import('pdfjs-dist').PDFDocumentProxy | null = null;
-  private scale = 1.25;
-  private zoomLabel = h('span', { class: 'ed-meta' });
-  private pages = h('div', { class: 'pdf-pages' });
-  private observer: IntersectionObserver | null = null;
+  private preview = new PdfPreview();
 
   async load() {
-    const pdfjs = await import('pdfjs-dist');
-    const workerUrl = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default;
-    pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
-    const data = b64ToBytes(await ReadFileBase64(this.sessionId, this.path));
-    if (this.disposed) return;
-    this.doc = await pdfjs.getDocument({ data, isEvalSupported: false }).promise;
-    if (this.disposed) { void this.doc.destroy(); return; }
-    const btn = (label: string, title: string, fn: () => void) => h('button', { class: 'btn small', title, onclick: fn }, label);
-    this.bar.append(
-      h('span', { class: 'ed-meta' }, t('{0} halaman', this.doc.numPages)),
-      btn('−', t('Perkecil'), () => this.zoom(this.scale / 1.2)),
-      this.zoomLabel,
-      btn('+', t('Perbesar'), () => this.zoom(this.scale * 1.2)),
-      btn(t('Lebar'), t('Sesuaikan lebar'), () => this.fitWidth()));
-    this.body.replaceChildren(this.pages);
-    await this.fitWidth();
+    this.bar.append(this.preview.controls);
+    this.body.replaceWith(this.preview.body);
+    this.body = this.preview.body;
+    await this.preview.load(this.sessionId, this.path);
   }
 
-  private async fitWidth() {
-    if (!this.doc) return;
-    const page = await this.doc.getPage(1);
-    if (this.disposed) return;
-    const w = page.getViewport({ scale: 1 }).width;
-    await this.zoom(Math.max(0.3, (this.body.clientWidth - 48) / w));
-  }
-
-  /** Re-creates page placeholders; pages render when scrolled into view. */
-  private async zoom(scale: number) {
-    if (!this.doc || this.disposed) return;
-    this.scale = Math.min(5, Math.max(0.25, scale));
-    this.zoomLabel.textContent = Math.round(this.scale * 100) + '%';
-    this.observer?.disconnect();
-    this.observer = new IntersectionObserver(entries => {
-      for (const e of entries) if (e.isIntersecting) this.renderPage(e.target as HTMLElement);
-    }, { root: this.body, rootMargin: '600px 0px' });
-    const first = await this.doc.getPage(1);
-    if (this.disposed) return;
-    const vp = first.getViewport({ scale: this.scale });
-    const holders: HTMLElement[] = [];
-    for (let i = 1; i <= this.doc.numPages; i++) {
-      const holder = h('div', { class: 'pdf-page' });
-      holder.dataset.page = String(i);
-      holder.style.width = vp.width + 'px';
-      holder.style.height = vp.height + 'px';
-      holders.push(holder);
-    }
-    this.pages.replaceChildren(...holders);
-    holders.forEach(x => this.observer?.observe(x));
-  }
-
-  private async renderPage(holder: HTMLElement) {
-    if (!this.doc || this.disposed) return;
-    if (holder.dataset.rendered === String(this.scale)) return;
-    holder.dataset.rendered = String(this.scale);
-    const page = await this.doc.getPage(Number(holder.dataset.page));
-    if (this.disposed) return;
-    const vp = page.getViewport({ scale: this.scale });
-    const ratio = window.devicePixelRatio || 1;
-    const canvas = h('canvas', {});
-    canvas.width = Math.floor(vp.width * ratio);
-    canvas.height = Math.floor(vp.height * ratio);
-    canvas.style.width = vp.width + 'px';
-    canvas.style.height = vp.height + 'px';
-    holder.style.width = vp.width + 'px';
-    holder.style.height = vp.height + 'px';
-    const context = canvas.getContext('2d');
-    if (!context) return;
-    await page.render({ canvasContext: context, viewport: vp, transform: ratio !== 1 ? [ratio, 0, 0, ratio, 0, 0] : undefined }).promise;
-    if (holder.dataset.rendered === String(this.scale)) holder.replaceChildren(canvas);
-  }
-
-  dispose() { this.observer?.disconnect(); this.doc?.destroy(); super.dispose(); }
+  dispose() { this.preview.dispose(); super.dispose(); }
 }
 
 /** Markdown: rendered preview by default, "Edit" switches to the code editor. */

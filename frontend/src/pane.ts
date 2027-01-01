@@ -8,7 +8,7 @@ import { askPassword, Picker } from './picker';
 import { DesktopView } from './desktop';
 import { hooks, refreshState, store, type ProfileView } from './state';
 import { viewFor, type FileView } from './viewers';
-import { EditorView, type DocumentBackup } from './editor';
+import { type DocumentBackup } from './editor';
 import { ExplorerView } from './explorer';
 import { errMsg, h, openModal, toast } from './ui';
 import { t } from './i18n';
@@ -95,7 +95,7 @@ export class Pane {
       this.title = (ed.dirty ? '● ' : '') + ed.fileName;
       hooks.paneChanged(this);
     };
-    const ed: FileView = initial ? new EditorView(src.sessionId, path, changed, initial) : viewFor(src.sessionId, path, changed, backup, asText);
+    const ed: FileView = viewFor(src.sessionId, path, changed, backup, asText, initial);
     this.editor = ed;
     this.title = ed.fileName;
     this.el.replaceChildren(ed.el);

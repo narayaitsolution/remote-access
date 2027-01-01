@@ -9,7 +9,7 @@ import {
 import { dangerReason } from './agent';
 import type { EditorView } from './editor';
 import type { QuickAction } from './docai';
-import { activeDocument, captureDocument, docPrefix, DOC_TOOLS, docT, DocumentChrome, documentEmptyState, documentPanes, documentTool, findDocument, promptTranslation, quickMessage, summarizeDocumentTool, type DocRef, type OpenDocument } from './aidocuments';
+import { activeDocument, captureDocument, docPrefix, DOC_TOOLS, docT, DocumentChrome, documentEmptyState, documentPanes, documentTool, findDocument, latexView, promptTranslation, quickMessage, summarizeDocumentTool, type DocRef, type OpenDocument } from './aidocuments';
 import { attachQuickResult, renderTextResult, updateInsertLabels, type TextResult } from './airesults';
 import { invalidateCompanionProviders } from './companion';
 import { EventsOn } from '../wailsjs/runtime/runtime';
@@ -17,18 +17,21 @@ import type { Pane } from './pane';
 import { hooks, saveSettingsSoon, store } from './state';
 import { closeContextMenuWithin, confirmDialog, errMsg, fmtSize, h, openModal, promptText, toast } from './ui';
 import { main } from '../wailsjs/go/models';
+import { isLatex, latexContext } from './latexai';
+import { guardLatexEdit, LatexChat, LATEX_TOOLS, type LatexChatState, type Paper } from './latexchat';
 
 interface ProviderInfo { id: string; name: string; installed: boolean; models: string[]; defaultModel: string; kind: string }
 type ToolStatus = 'approval' | 'running' | 'done' | 'denied' | 'error' | 'cancelled';
-type Item =
+export type Item =
   | { kind: 'user'; text: string }
   | TextResult
   | { kind: 'note'; text: string; error?: boolean }
-  | { kind: 'tool'; reqId: string; name: string; args: Record<string, unknown>; status: ToolStatus; output: string; open: boolean; danger?: string };
+  | { kind: 'latexAudit'; text: string }
+  | { kind: 'tool'; reqId: string; name: string; args: Record<string, unknown>; status: ToolStatus; output: string; open: boolean; danger?: string; papers?: Paper[]; document?: DocRef };
 
 interface Usage { input: number; cached: number; output: number; cost: number; turns: number }
 
-interface Chat {
+export interface Chat extends LatexChatState {
   id: string;
   pane: Pane;
   provider: string;
@@ -48,6 +51,7 @@ interface Chat {
   document?: DocRef;
   excluded?: EditorView;
   pendingAction?: QuickAction;
+  message?: string;
   stopVersion: number;
   badgePane?: Pane;
   off: (() => void)[];
@@ -58,6 +62,7 @@ interface Chat {
 const READ_TOOLS = new Set(['read_screen', 'wait_for_screen', 'list_dir', 'read_file', 'open_file', 'use_terminal', 'get_document', 'list_documents']);
 const LOCAL_ONLY = 'This chat is about a local document; there is no server. Only the document tools are available.';
 const TOOL_LABEL: Record<string, string> = {
+  latex_project: 'Proyek LaTeX', latex_build: 'Kompilasi LaTeX', search_papers: 'Cari referensi',
   get_document: 'Membaca dokumen', list_documents: 'Melihat daftar dokumen', edit_document: 'Mengedit dokumen', write_document: 'Menulis dokumen',
   read_screen: 'Membaca layar', run_command: 'Menjalankan perintah di terminal', send_keys: 'Mengetik ke layar',
   run_background: 'Menjalankan perintah (latar belakang)',
@@ -85,6 +90,13 @@ export class AIPanel {
   private documents: DocumentChrome;
   private resultEditor: EditorView | null = null;
   private localChat: Chat | null = null;
+  private latex = new LatexChat({
+    currentChat: () => this.chat(),
+    activeDocument: () => this.activeDocument(),
+    alive: chat => this.byId.has(chat.id),
+    refresh: chat => this.refresh(chat),
+    send: (chat, doc, action, language) => this.sendQuick(chat, doc, action, language),
+  });
 
   constructor() {
     this.providerSel = h('select', { class: 'ai-select', title: t('Penyedia AI') });
@@ -308,7 +320,7 @@ export class AIPanel {
       targetLanguage = target;
     }
     const live = this.activeDocument();
-    if (!live || live.editor !== doc.editor) {
+    if (!live || live.editor !== doc.editor || (action.startsWith('latex') && !isLatex(live.editor.language))) {
       toast(docT('Dokumen aktif berubah; coba lagi'), 'error');
       return;
     }
@@ -318,12 +330,18 @@ export class AIPanel {
       return;
     }
     const snapshot = captureDocument(live);
-    const message = quickMessage(snapshot, action, targetLanguage);
-    chat.document = snapshot;
+    if (await this.latex.quickAction(chat, snapshot, action, targetLanguage)) return;
+    if (chat.busy || this.chat() !== chat || this.activeDocument()?.editor !== live.editor) return;
+    await this.sendQuick(chat, snapshot, action, targetLanguage);
+  }
+
+  private async sendQuick(chat: Chat, doc: DocRef, action: QuickAction, language: string) {
+    chat.document = doc;
     chat.pendingAction = action;
     chat.excluded = undefined;
     this.documents.takeExclusion();
     this.updateDocumentChrome();
+    const message = quickMessage(doc, action, language);
     await this.sendMessage(chat, message.text, message.shown);
   }
 
@@ -348,7 +366,10 @@ export class AIPanel {
       if (!st.running) {
         if (st.error) this.note(c, t('AI berhenti: ') + st.error, true);
         if (st.stopped) this.note(c, t('Dihentikan.'));
-        this.setBusy(c, false, c.provider === 'codex' && !st.error && !st.stopped);
+        if (!c.busy) return;
+        const completed = (c.provider === 'codex' || c.sectionTurnCompleted === true) && !st.error && !st.stopped;
+        c.sectionTurnCompleted = undefined;
+        this.setBusy(c, false, completed);
       }
     }));
   }
@@ -362,8 +383,10 @@ export class AIPanel {
       if (completed && c.pendingAction && c.document) {
         attachQuickResult(c.items, c.document, c.pendingAction);
       }
+      const action = c.pendingAction;
       c.pendingAction = undefined;
       c.stream = null;
+      if (this.latex.nextSection(c, action, completed)) return;
     }
     if (!busy) this.paneStatus(c, '');
     else this.paneStatus(c, t('AI sedang bekerja…'));
@@ -434,6 +457,7 @@ export class AIPanel {
   }
 
   private async sendMessage(c: Chat, text: string, shown: string) {
+    c.message = shown;
     const p = c.pane;
     if (c.provider !== this.provider()) {
       const oldId = c.id;
@@ -474,7 +498,10 @@ export class AIPanel {
     if (store.settings.aiAgentMode && prof && prof.type !== 'desktop') live = '[AGENT MODE]\n' + live;
     try {
       if (!this.byId.has(c.id) || stopVersion !== c.stopVersion || !c.busy) return;
-      await AISend(c.id, c.provider, store.settings.aiModels[c.provider] || this.modelSel.value || '', live + text, context);
+      const latex = c.document && isLatex(c.document.editor.language)
+        ? '\n' + latexContext(c.document.original, latexView(c.document)?.mainFile || c.document.editor.path, c.document.section ? undefined : c.document.selection?.text)
+        : '';
+      await AISend(c.id, c.provider, store.settings.aiModels[c.provider] || this.modelSel.value || '', live + text, context + latex);
     } catch (e) {
       this.note(c, t('Gagal mengirim: ') + String(e), true);
       this.setBusy(c, false);
@@ -485,6 +512,8 @@ export class AIPanel {
     const c = this.chat();
     if (!c) return;
     c.pendingAction = undefined;
+    c.sectionQueue = undefined;
+    c.sectionTurnCompleted = undefined;
     const version = ++c.stopVersion;
     const count = c.items.length;
     for (const [reqId, resolve] of this.approvals) {
@@ -553,7 +582,10 @@ export class AIPanel {
         c.usage.turns++;
         break;
       }
-      case 'oa.done': this.setBusy(c, false, true); break;
+      case 'oa.done':
+        if (c.sectionQueue) c.sectionTurnCompleted = true;
+        else this.setBusy(c, false, true);
+        break;
     }
   }
 
@@ -584,7 +616,9 @@ export class AIPanel {
         c.usage.turns++;
         if (ev.result?.stopReason === 'refusal') this.note(c, t('Model menolak menjawab permintaan ini.'), true);
         else if (ev.result?.stopReason === 'max_tokens' || ev.result?.stopReason === 'max_turn_requests') this.note(c, t('Jawaban terpotong karena batas model.'), true);
-        this.setBusy(c, false, !['refusal', 'max_tokens', 'max_turn_requests', 'cancelled'].includes(ev.result?.stopReason));
+        const completed = !['refusal', 'max_tokens', 'max_turn_requests', 'cancelled'].includes(ev.result?.stopReason);
+        if (c.sectionQueue) c.sectionTurnCompleted = completed;
+        else this.setBusy(c, false, completed);
         break;
       }
     }
@@ -642,6 +676,29 @@ export class AIPanel {
     catch { reply('Invalid tool arguments: expected JSON.', true); return; }
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) { reply('Invalid tool arguments: expected object.', true); return; }
     const args = raw as Record<string, unknown>;
+    if (LATEX_TOOLS.has(ev.name)) {
+      const item: Extract<Item, { kind: 'tool' }> = { kind: 'tool', reqId: ev.reqId, name: ev.name, args, status: 'running', output: '', open: false, document: c.document };
+      c.items.push(item);
+      this.refresh(c);
+      try {
+        item.output = await this.latex.tool(c, item);
+        if (!this.byId.has(c.id) || item.status !== 'running') return;
+        item.status = 'done';
+        reply(item.output);
+      } catch (error) {
+        if (!this.byId.has(c.id) || item.status !== 'running') return;
+        item.status = 'error';
+        item.output = errMsg(error);
+        reply(item.output, true);
+      }
+      this.refresh(c);
+      return;
+    }
+    const newDocument = ev.name === 'write_document' && args.mode === 'new';
+    if (c.document && isLatex(c.document.editor.language) && (newDocument || ['edit_file', 'write_file'].includes(ev.name))) {
+      reply('Propose LaTeX edits in chat so the user can review and apply them.', true);
+      return;
+    }
     if (c.pane.local && !DOC_TOOLS.has(ev.name)) {
       c.items.push({ kind: 'tool', reqId: ev.reqId, name: ev.name, args, status: 'error', output: LOCAL_ONLY, open: false });
       this.refresh(c);
@@ -666,7 +723,7 @@ export class AIPanel {
       return;
     }
     let doc: OpenDocument | undefined;
-    if (DOC_TOOLS.has(ev.name) && ev.name !== 'list_documents' && !(ev.name === 'write_document' && args.mode === 'new')) {
+    if (DOC_TOOLS.has(ev.name) && ev.name !== 'list_documents' && !newDocument) {
       try { doc = findDocument(c, args); }
       catch (e) {
         item.status = 'error'; item.output = errMsg(e);
@@ -675,9 +732,19 @@ export class AIPanel {
         return;
       }
     }
+    let guarded: ReturnType<typeof guardLatexEdit>;
+    try {
+      guarded = guardLatexEdit(doc, ev.name, args);
+    } catch (error) {
+      item.status = 'error';
+      item.output = errMsg(error);
+      this.refresh(c);
+      reply(item.output, true);
+      return;
+    }
     const isRead = READ_TOOLS.has(ev.name);
     const agent = store.settings.aiAgentMode;
-    const danger = agent ? dangerReason(ev.name, args) : '';
+    const danger = guarded?.approval || (agent ? dangerReason(ev.name, args) : '');
     if (danger || (!agent && (isRead ? !c.autoRead : !c.autoWrite))) {
       item.status = 'approval';
       this.refresh(c);
@@ -701,6 +768,9 @@ export class AIPanel {
     this.paneStatus(c, `AI: ${toolLabel(ev.name)}${ev.name === 'run_command' ? ' — ' + String(args.command).slice(0, 80) : ''}`, DOC_TOOLS.has(ev.name));
     this.refresh(c);
     try {
+      if (guarded && doc?.editor.text() !== guarded.before) {
+        throw new Error(t('Dokumen berubah saat menunggu izin; minta perubahan lagi'));
+      }
       if (agent && ['read_screen', 'run_command', 'send_keys', 'wait_for_screen'].includes(ev.name)) hooks.revealPane(p);
       const out = DOC_TOOLS.has(ev.name) ? await documentTool(c, ev.name, args, doc) : await this.execTool(c, p, ev.name, args);
       item.status = 'done';
@@ -717,6 +787,7 @@ export class AIPanel {
   }
 
   private refresh(c: Chat) { if (c === this.chat()) this.render(); }
+
 
   /** Approval shown in the panel; outside agent mode also on the terminal itself.
    *  In agent mode the main screen is for actions only. */
@@ -941,7 +1012,8 @@ export class AIPanel {
         dipakai program lain, AI membuka terminal baru di tab baru.<br>
         • <i>"ubah fungsi login di app.php supaya mencatat IP pengguna"</i>`) }));
     } else {
-      for (const it of c.items) nodes.push(this.renderItem(it));
+      const results = c.items.filter((item): item is TextResult => item.kind === 'text');
+      for (const it of c.items) nodes.push(this.renderItem(it, results));
       if (c.busy) nodes.push(h('div', { class: 'ai-thinking' }, h('span', { class: 'ai-dots' }), t('AI sedang bekerja…')));
     }
     const atBottom = this.list.scrollHeight - this.list.scrollTop - this.list.clientHeight < 40;
@@ -950,15 +1022,17 @@ export class AIPanel {
     if (atBottom || c?.busy) this.list.scrollTop = this.list.scrollHeight;
   }
 
-  private renderItem(it: Item): HTMLElement {
+  private renderItem(it: Item, results: TextResult[]): HTMLElement {
     switch (it.kind) {
       case 'user': return h('div', { class: 'ai-msg user' }, it.text);
       case 'text': return renderTextResult(it, {
         activeDocument: () => this.activeDocument(),
         busy: this.busy(),
         render: () => this.render(),
+        results,
       });
       case 'note': return h('div', { class: 'ai-note' + (it.error ? ' error' : '') }, it.text);
+      case 'latexAudit': return h('pre', { class: 'ai-msg bot ai-latex-audit' }, it.text);
       case 'tool': {
         const statusText: Record<ToolStatus, string> = {
           approval: t('menunggu izin'), running: t('berjalan…'), done: t('selesai'), denied: t('ditolak'), error: t('gagal'), cancelled: t('dibatalkan'),
@@ -982,6 +1056,7 @@ export class AIPanel {
           toggle.onclick = () => { it.open = !it.open; this.render(); };
           box.append(toggle, out);
         }
+        box.append(...this.latex.paperCards(it));
         return box;
       }
     }

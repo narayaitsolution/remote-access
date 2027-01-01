@@ -70,3 +70,22 @@ func TestLoadEditorSettings(t *testing.T) {
 		t.Fatalf("recent files = %d", len(cfg.Settings.RecentFiles))
 	}
 }
+
+func TestLatexSettingsAndKeys(t *testing.T) {
+	settings := defaultConfig().Settings
+	if settings.LatexEngine != "auto" || settings.LatexAutoBuild || settings.LatexPreviewOff {
+		t.Fatalf("incorrect default LaTeX settings")
+	}
+	for _, key := range []string{"latex_build", "latex_sync"} {
+		for other, shortcut := range settings.Keys {
+			if key != other && strings.EqualFold(settings.Keys[key], shortcut) {
+				t.Errorf("%s conflicts with %s", key, other)
+			}
+		}
+	}
+	settings = Settings{KeysVersion: 2, Keys: map[string]string{"fullscreen": "Ctrl+Alt+B", "latex_sync": "Alt+J"}}
+	migrateKeys(&settings)
+	if settings.Keys["latex_build"] != "" || settings.Keys["latex_sync"] != "Alt+J" {
+		t.Fatalf("shortcut migration changed existing assignments: %v", settings.Keys)
+	}
+}

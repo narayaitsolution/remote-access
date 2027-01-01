@@ -3,6 +3,8 @@ import { GetState, SaveSettings } from '../wailsjs/go/main/App';
 import { main } from '../wailsjs/go/models';
 import { setLang } from './i18n';
 import type { Pane } from './pane';
+import type { LatexView } from './latexview';
+import type { EditorView } from './editor';
 
 export interface ProfileView {
   /** '' = SSH terminal, 'desktop' = remote desktop. */
@@ -25,6 +27,7 @@ export interface Settings {
   aiAgentMode: boolean;
   companion: boolean; companionProvider: string; companionModel: string;
   keys: Record<string, string>; keysVersion: number;
+  latexEngine: string; latexAutoBuild: boolean; latexPreviewOff: boolean;
 }
 
 export const store = {
@@ -64,6 +67,7 @@ export const hooks = {
   closePane: (_p: Pane) => {},
   focusPane: (_p: Pane) => {},
   activePane: (): Pane | null => null,
+  latexView: (): LatexView | null => null,
   allPanes: (): Pane[] => [],
   enterPressed: (_p: Pane) => {},
   openEditor: (_src: Pane, _path: string, _asText?: boolean): Promise<Pane | null> => Promise.resolve(null),
@@ -73,7 +77,7 @@ export const hooks = {
   openDocuments: (): Promise<void> => Promise.resolve(),
   openFolder: (): Promise<void> => Promise.resolve(),
   saveAll: (): Promise<void> => Promise.resolve(),
-  editorSaved: () => {},
+  editorSaved: (_editor?: EditorView) => {},
   /** Opens a new tab with an extra terminal to src's server (for the AI agent). */
   openAITerminal: (_src: Pane, _dir: string): Promise<Pane> => Promise.reject(new Error('not ready')),
   paneFocused: (_p: Pane) => {},

@@ -7,7 +7,7 @@ import { confirmDialog, contextMenu, errMsg, h, openModal, toast, type MenuItem 
 import { t } from './i18n';
 import { keyLabel, keyOf, monacoKeys } from './keys';
 import { findFiles } from './findfiles';
-import { aiActions, editorMenuButtons } from './editormenu';
+import { aiActionsFor, editorMenuButtons } from './editormenu';
 import { chooseSaveTarget, saveToTarget } from './saveas';
 
 type MonacoMod = typeof import('./monaco');
@@ -66,8 +66,30 @@ export class EditorView {
   private aiTimers = new Set<number>();
   untitled: boolean;
   get busy() { return this.saving || this.loading || this.disposed; }
+  /** Showing a tab checks the file on disk; until that ends, edits are ignored. */
+  async whenReady(timeoutMs = 10000): Promise<boolean> {
+    const end = Date.now() + timeoutMs;
+    while (this.busy && !this.disposed && Date.now() < end) await new Promise(resolve => setTimeout(resolve, 50));
+    return !this.busy;
+  }
   get isSaving() { return this.saving; }
+  saveConflicts = 0;
+  crumbExtra: HTMLElement | null = null;
+  get crumbElement() { return this.crumb; }
+  get code() { return this.ed; }
+  setDiagnostics(owner: string, issues: { line: number; severity: 'error' | 'warning' | 'info'; message: string }[]) {
+    const model = this.ed?.getModel();
+    const monaco = this.monaco;
+    if (!model || !monaco) return;
+    const levels = { error: monaco.MarkerSeverity.Error, warning: monaco.MarkerSeverity.Warning, info: monaco.MarkerSeverity.Info };
+    monaco.editor.setModelMarkers(model, owner, issues.map(issue => {
+      const line = Math.max(1, Math.min(issue.line, model.getLineCount()));
+      return { startLineNumber: line, endLineNumber: line, startColumn: 1, endColumn: model.getLineMaxColumn(line),
+        message: issue.message, severity: levels[issue.severity] };
+    }));
+  }
   language = 'plaintext';
+  private ownWrap?: boolean;
   private mod: MonacoMod | null = null;
   private offCompanion: (() => void) | null = null;
 
@@ -114,7 +136,7 @@ export class EditorView {
       lineNumbers: 'on',
       minimap: { enabled: !!store.settings.editorMinimap },
       glyphMargin: true,
-      wordWrap: store.settings.editorWordWrap ? 'on' : 'off',
+      wordWrap: this.wraps() ? 'on' : 'off',
       wordBasedSuggestions: 'currentDocument',
       quickSuggestions: { other: true, comments: false, strings: false },
       suggestOnTriggerCharacters: true,
@@ -150,7 +172,7 @@ export class EditorView {
     this.bindKeys();
     this.ed.addAction({ id: 'rt.companionToggle', label: t('AI Companion: Aktifkan / Matikan'), run: () => { toggleCompanion(); } });
     this.ed.addAction({ id: 'rt.companionSettings', label: t('AI Companion: Pilih Provider & Model'), run: () => { companionSettings(); } });
-    for (const [action, label] of aiActions) this.ed.addAction({ id: 'rt.ai.' + action, label: 'AI: ' + t(label), contextMenuGroupId: 'ai', run: () => hooks.aiAction(action) });
+    for (const [action, label] of aiActionsFor(this.language)) this.ed.addAction({ id: 'rt.ai.' + action, label: 'AI: ' + t(label), contextMenuGroupId: 'ai', run: () => hooks.aiAction(action) });
     this.offCompanion = companion.onChange(() => this.renderStatus());
     model.onDidChangeContent(() => {
       this.renderCrumb();
@@ -226,6 +248,7 @@ export class EditorView {
       h('span', { class: 'ed-file' }, this.fileName),
       ...(this.dirty ? [h('span', { class: 'ed-dirty', title: t('Belum disimpan') }, '●')] : []),
       h('span', { class: 'ed-spacer' }),
+      ...(this.crumbExtra ? [this.crumbExtra] : []),
       h('button', { class: 'btn small' + (this.dirty ? ' primary' : ''), title: t('Simpan ({0})', keyLabel('editor_save')), onclick: () => this.save() }, t('Simpan')));
   }
 
@@ -288,7 +311,7 @@ export class EditorView {
       minimap: { enabled: !!store.settings.editorMinimap },
       renderWhitespace: store.settings.editorWhitespace ? 'all' : 'none',
       renderControlCharacters: !!store.settings.editorWhitespace,
-      wordWrap: store.settings.editorWordWrap ? 'on' : 'off',
+      wordWrap: this.wraps() ? 'on' : 'off',
     });
   }
 
@@ -332,9 +355,15 @@ export class EditorView {
   selectedText() { return this.selectionInfo()?.text ?? ''; }
   /** Selection as offsets in text(). */
   selectionOffsets(): { start: number; end: number } | null {
+    const offsets = this.cursorOffsets();
+    return offsets && offsets.start < offsets.end ? offsets : null;
+  }
+
+  /** Like selectionOffsets, but an empty selection gives the cursor position. */
+  cursorOffsets(): { start: number; end: number } | null {
     const model = this.ed?.getModel();
     const selection = this.ed?.getSelection();
-    if (!model || !selection || selection.isEmpty()) return null;
+    if (!model || !selection) return null;
     return {
       start: model.getOffsetAt(selection.getStartPosition()),
       end: model.getOffsetAt(selection.getEndPosition()),
@@ -519,7 +548,7 @@ export class EditorView {
       this.renderCrumb();
       this.renderStatus();
       this.onChange();
-      hooks.editorSaved();
+      hooks.editorSaved(this);
       hooks.filesChanged();
       return true;
     } catch (e) {
@@ -579,7 +608,16 @@ export class EditorView {
     this.ed?.focus();
   }
 
+  private wraps() {
+    return this.ownWrap ?? (store.settings.editorWordWrap || this.language === 'latex');
+  }
+
   private toggleWrap() {
+    if (this.language === 'latex') {
+      this.ownWrap = !this.wraps();
+      this.syncDisplay();
+      return;
+    }
     store.settings.editorWordWrap = !store.settings.editorWordWrap;
     saveSettingsSoon();
     for (const pane of hooks.allPanes()) pane.editor?.peekEditor?.().syncDisplay();
@@ -617,7 +655,7 @@ export class EditorView {
   }
 
   /** Saves to the server. Resolves true when the file is saved. */
-  async save(force = false): Promise<boolean> {
+  async save(force = false, buildSave = false): Promise<boolean> {
     const m = this.ed?.getModel();
     if (!m || this.busy) return false;
     if (this.untitled) return this.saveAs();
@@ -631,12 +669,13 @@ export class EditorView {
       this.restoredDirty = false;
       toast(t('Tersimpan: {0}', this.fileName), 'success');
       this.renderCrumb(); this.renderStatus(); this.onChange();
-      hooks.editorSaved();
+      hooks.editorSaved(this);
       hooks.filesChanged();
       return true;
     } catch (e) {
       const msg = errMsg(e);
       if (msg.startsWith('conflict:')) {
+        this.saveConflicts++;
         const body = h('div', { class: 'modal-text' });
         body.textContent = msg.slice('conflict:'.length) + t('. Menyimpan sekarang akan menimpa perubahan tersebut.');
         const r = await openModal(t(this.sessionId === 'local' ? 'File berubah di disk' : 'File berubah di server'), body, [
@@ -644,9 +683,9 @@ export class EditorView {
           { label: t('Timpa'), value: 'overwrite', danger: true, primary: true },
         ]);
         this.saving = false;
-        return r === 'overwrite' ? await this.save(true) : false;
+        return r === 'overwrite' ? await this.save(true, buildSave) : false;
       }
-      if (msg.startsWith('encoding:') && await confirmDialog(t('Encoding'), t('Simpan sebagai UTF-8?'), t('Simpan'))) {
+      if (!buildSave && msg.startsWith('encoding:') && await confirmDialog(t('Encoding'), t('Simpan sebagai UTF-8?'), t('Simpan'))) {
         this.encoding = 'utf-8';
         this.saving = false;
         return await this.save(force);
@@ -753,7 +792,7 @@ export class EditorView {
     this.savedEncoding = this.encoding;
     this.restoredDirty = false;
     this.renderCrumb(); this.renderStatus(); this.onChange();
-    hooks.editorSaved();
+    hooks.editorSaved(this);
   }
 
   /** Current text in the editor. */

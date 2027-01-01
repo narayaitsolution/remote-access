@@ -1,0 +1,71 @@
+.latex-view, .latex-split, .latex-source, .latex-panel {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+.latex-view, .latex-source, .latex-panel { flex-direction: column; }
+.latex-split-open > .latex-source { flex: 0 0 var(--latex-source-width, 55%); }
+.latex-view [hidden] { display: none; }
+.latex-divider {
+  flex: 0 0 6px;
+  background: var(--border);
+  cursor: ew-resize;
+  touch-action: none;
+}
+.latex-divider:hover, .latex-divider:focus-visible { background: var(--accent); }
+.latex-toolbar, .latex-pdf-controls, .latex-problem-bar, .latex-install-row {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 6px;
+}
+.latex-toolbar label { display: flex; align-items: center; gap: 3px; }
+.latex-toolbar progress, .latex-install progress { width: 64px; }
+.latex-toolbar select, .latex-problems select, .latex-pdf-controls input {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--text);
+}
+.latex-pdf-controls, .latex-problem-bar, .latex-notice { padding: 4px 8px; background: var(--bg-2); }
+.latex-pdf-controls input { width: 5em; padding: 2px 4px; }
+.latex-panel .pdf-page { position: relative; }
+.latex-sync-mark {
+  position: absolute;
+  pointer-events: none;
+  background: var(--accent-soft);
+  border: 2px solid var(--accent);
+}
+.latex-problems {
+  display: flex;
+  flex-direction: column;
+  max-height: 32%;
+  border-top: 1px solid var(--border);
+  background: var(--bg-2);
+}
+.latex-problem-list, .latex-picker-list, .latex-log { overflow: auto; }
+.latex-picker-list, .latex-log { max-height: 55vh; }
+.latex-log { white-space: pre-wrap; overflow-wrap: anywhere; }
+.latex-result {
+  display: block;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  padding: 4px 8px;
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.latex-result:disabled { cursor: default; }
+.latex-result:not(:disabled):hover { background: var(--bg-hover); }
+.latex-result[data-severity="error"] { color: var(--danger); }
+.latex-result[data-severity="warning"] { color: var(--warn); }
+.latex-picker-list small { display: block; color: var(--text-2); }
+.latex-install { display: grid; gap: 6px; padding: 4px 0; }
+.latex-install-row { flex-wrap: wrap; }
+.latex-install-row code { overflow-wrap: anywhere; }
+.latex-view :focus-visible, .latex-picker-list :focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}

@@ -7,6 +7,7 @@ import HtmlWorker from 'monaco-editor/esm/vs/language/html/html.worker?worker';
 import TsWorker from 'monaco-editor/esm/vs/language/typescript/ts.worker?worker';
 import { registerCodeIntel } from './codeintel';
 import { registerCompanion } from './companion';
+import { registerLatex } from './latexlang';
 
 (self as any).MonacoEnvironment = {
   getWorker(_: string, label: string) {
@@ -23,6 +24,7 @@ monaco.languages.typescript.typescriptDefaults.setDiagnosticsOptions({ noSemanti
 monaco.languages.typescript.javascriptDefaults.setDiagnosticsOptions({ noSemanticValidation: true, noSyntaxValidation: false });
 registerCodeIntel(monaco);
 registerCompanion(monaco);
+registerLatex(monaco);
 
 const SPECIAL_NAMES: Record<string, string> = {
   dockerfile: 'dockerfile', makefile: 'shell', '.bashrc': 'shell', '.profile': 'shell', '.bash_profile': 'shell',
@@ -49,6 +51,8 @@ export function languageFor(fileName: string): string {
   const dot = lower.lastIndexOf('.');
   if (dot >= 0) {
     const ext = lower.slice(dot);
+    if (['.tex', '.ltx', '.sty', '.cls'].includes(ext)) return 'latex';
+    if (ext === '.bib') return 'bibtex';
     for (const lang of monaco.languages.getLanguages()) {
       if (lang.extensions?.some(e => e.toLowerCase() === ext)) return lang.id;
     }

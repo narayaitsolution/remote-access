@@ -101,6 +101,8 @@ Open the **AI Sidebar** with `Ctrl+Shift+A`. By default it is a normal chat. Whe
 - **Agent mode**: the AI does a task on screen from start to finish. It finds the file, edits it, tests the result, fixes errors and reports what changed. Risky actions (deleting data, restarting services, firewall changes…) always ask you first.
 - **AI Companion**: Copilot-style code suggestions in the editor, requested only with `Alt+\` to save tokens.
 - **Document assistant**: review, proofread, improve, shorten, continue, summarize, translate or explain open documents. Compare results before applying; changes can be undone and are never saved automatically. For local documents, the app gives the AI only documents open in the editor.
+- **LaTeX editor**: write on the left, see the PDF on the right, for files on this computer or on a server. Compile with Tectonic, latexmk or pdfLaTeX; errors are listed and open their line, and a double click in the PDF jumps to its source. Completes commands, `\ref` and `\cite`; includes an outline and templates. If this computer has no LaTeX, the app can install Tectonic (about 20 MB; packages download on the first build). Server files are compiled on the server with the LaTeX installed there.
+- **Research assistant for LaTeX**: fixes grammar, makes text clearer and more concise, reviews the argument, explains and fixes build errors, and checks citations and labels. It works in the language of the document, warns when a change would drop a citation, label or formula, and finds papers in OpenAlex and Crossref after you allow the search.
 - The tools act on the server, not on your PC. Claude Code gets no local tools, Codex runs read-only, and Antigravity's local tools are refused.
 
 ## Keyboard shortcuts
@@ -145,6 +147,7 @@ The full Indonesian changelog is in [`CHANGELOG.id.md`](CHANGELOG.id.md) and in 
 
 | Version | Type | Changes |
 |---|---|---|
+| **16.0** | Feature | **LaTeX editor** for local and server files with PDF preview, and a research and writing assistant that follows the language of the document. |
 | **15.6** | Feature | **Text editor** for local and server files, local file explorer, external file opening with upload prompts, and document AI with reviewable, undoable changes. |
 | **15.5** | Feature | **Autostart** option in the settings (Windows and Linux): opens the app minimized after signing in, so the computer can be controlled again after a restart. |
 | **15.4** | Fix | Remote desktop: true **full screen** without scaling, started on connect (`F11` to leave); text and plain areas are sent without loss at once; a copy is no longer lost while another program uses the clipboard. |

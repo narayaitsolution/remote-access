@@ -38,6 +38,10 @@ export function CancelFind(arg1) {
   return window['go']['main']['App']['CancelFind'](arg1);
 }
 
+export function CancelTexBuild(arg1) {
+  return window['go']['main']['App']['CancelTexBuild'](arg1);
+}
+
 export function CancelTransfer(arg1) {
   return window['go']['main']['App']['CancelTransfer'](arg1);
 }
@@ -166,6 +170,10 @@ export function InstallDep(arg1) {
   return window['go']['main']['App']['InstallDep'](arg1);
 }
 
+export function InstallTex() {
+  return window['go']['main']['App']['InstallTex']();
+}
+
 export function KickDesktopClient(arg1) {
   return window['go']['main']['App']['KickDesktopClient'](arg1);
 }
@@ -270,6 +278,10 @@ export function Remove(arg1, arg2) {
   return window['go']['main']['App']['Remove'](arg1, arg2);
 }
 
+export function RemoveTexAux(arg1, arg2, arg3) {
+  return window['go']['main']['App']['RemoveTexAux'](arg1, arg2, arg3);
+}
+
 export function Rename(arg1, arg2, arg3) {
   return window['go']['main']['App']['Rename'](arg1, arg2, arg3);
 }
@@ -318,6 +330,10 @@ export function SaveSettings(arg1) {
   return window['go']['main']['App']['SaveSettings'](arg1);
 }
 
+export function SearchPapers(arg1, arg2) {
+  return window['go']['main']['App']['SearchPapers'](arg1, arg2);
+}
+
 export function SetAutostart(arg1) {
   return window['go']['main']['App']['SetAutostart'](arg1);
 }
@@ -336,6 +352,26 @@ export function StartupFiles() {
 
 export function TestAIProvider(arg1) {
   return window['go']['main']['App']['TestAIProvider'](arg1);
+}
+
+export function TexBuild(arg1, arg2) {
+  return window['go']['main']['App']['TexBuild'](arg1, arg2);
+}
+
+export function TexCheck(arg1) {
+  return window['go']['main']['App']['TexCheck'](arg1);
+}
+
+export function TexForward(arg1, arg2, arg3, arg4, arg5) {
+  return window['go']['main']['App']['TexForward'](arg1, arg2, arg3, arg4, arg5);
+}
+
+export function TexInverse(arg1, arg2, arg3, arg4, arg5) {
+  return window['go']['main']['App']['TexInverse'](arg1, arg2, arg3, arg4, arg5);
+}
+
+export function TexProjectInfo(arg1, arg2) {
+  return window['go']['main']['App']['TexProjectInfo'](arg1, arg2);
 }
 
 export function Upload(arg1, arg2, arg3) {
